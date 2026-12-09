@@ -59,7 +59,7 @@ def run_crosscheck(
     cache_path: Path = DEFAULT_CACHE,
     out_path: Path = DEFAULT_OUT,
 ) -> dict[str, Any]:
-    """Run from-scratch faithfulness and Ragas==0.2.15 with the same judge model."""
+    """Run from-scratch faithfulness and Ragas==0.4.4 with the same judge model."""
     load_dotenv_if_present()
     report = json.loads(report_path.read_text(encoding="utf-8"))
     judge_client = create_llm_client(judge_provider, judge_model)
@@ -77,51 +77,53 @@ def run_crosscheck(
     rows: list[dict[str, Any]] = []
     na_count = 0
 
-    for item in report["results"][:max_examples]:
-        eid = item["example_id"]
-        if item.get("refused", False):
-            na_count += 1
-            rows.append({"example_id": eid, "status": "na", "ours": None, "ragas": None})
-            continue
+    async def _eval_all() -> None:
+        nonlocal na_count
+        for item in report["results"][:max_examples]:
+            eid = item["example_id"]
+            if item.get("refused", False):
+                na_count += 1
+                rows.append({"example_id": eid, "status": "na", "ours": None, "ragas": None})
+                continue
 
-        c_key = f"{eid}::{judge_model}"
-        cached = cache.get(c_key)
-        if isinstance(cached, dict) and "ours" in cached and "ragas" in cached:
-            rows.append(cached)
-            continue
+            c_key = f"{eid}::{judge_model}"
+            cached = cache.get(c_key)
+            if isinstance(cached, dict) and "ours" in cached and "ragas" in cached:
+                rows.append(cached)
+                continue
 
-        ours_res: FaithfulnessResult = score_faithfulness(
-            judge_client,
-            item["query"],
-            item["answer"],
-            item["retrieved_contexts"],
-            refused=bool(item.get("refused", False)),
-            example_id=eid,
-        )
-        ragas_score = asyncio.run(
-            _score_ragas_one(
+            ours_res: FaithfulnessResult = score_faithfulness(
+                judge_client,
+                item["query"],
+                item["answer"],
+                item["retrieved_contexts"],
+                refused=bool(item.get("refused", False)),
+                example_id=eid,
+            )
+            ragas_score = await _score_ragas_one(
                 ragas_metric,
                 item["query"],
                 item["answer"],
                 item["retrieved_contexts"],
             )
-        )
-        entry = {
-            "example_id": eid,
-            "status": "scored",
-            "query": item["query"],
-            "answer": item["answer"],
-            "ours": ours_res.score,
-            "ragas": ragas_score,
-            "abs_diff": round(abs((ours_res.score or 0.0) - ragas_score), 4),
-            "claim_count": ours_res.claim_count,
-            "supported_count": ours_res.supported_count,
-            "downgraded_count": ours_res.downgraded_count,
-            "claims": [c.model_dump() for c in ours_res.claims],
-        }
-        cache[c_key] = entry
-        _save_cache(cache_path, cache)
-        rows.append(entry)
+            entry = {
+                "example_id": eid,
+                "status": "scored",
+                "query": item["query"],
+                "answer": item["answer"],
+                "ours": ours_res.score,
+                "ragas": ragas_score,
+                "abs_diff": round(abs((ours_res.score or 0.0) - ragas_score), 4),
+                "claim_count": ours_res.claim_count,
+                "supported_count": ours_res.supported_count,
+                "downgraded_count": ours_res.downgraded_count,
+                "claims": [c.model_dump() for c in ours_res.claims],
+            }
+            cache[c_key] = entry
+            _save_cache(cache_path, cache)
+            rows.append(entry)
+
+    asyncio.run(_eval_all())
 
     scored = [r for r in rows if r["status"] == "scored"]
     ours_vals = [float(r["ours"]) for r in scored]
@@ -134,7 +136,7 @@ def run_crosscheck(
     summary = {
         "judge_provider": judge_provider,
         "judge_model": judge_model,
-        "ragas_version": "0.2.15",
+        "ragas_version": "0.4.4",
         "n_scored": len(scored),
         "n_refusal_na": na_count,
         "ours_mean": round(sum(ours_vals) / len(ours_vals), 4) if scored else 0.0,
