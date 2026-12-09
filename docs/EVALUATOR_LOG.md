@@ -20,3 +20,6 @@
    - Augmented the 25-case evaluator suites with real cached `openai/gpt-oss-20b` outputs containing natural hedging and negations, and created empty `tests/heldout/` templates for blind human-written cases.
 4. **Strict `estimate_cost_usd`:**
    - Changed `estimate_cost_usd` to raise `ValueError` on unpriced models instead of silently returning `0.0`.
+
+## Phase 4 Faithfulness Quote Normalization
+- **`quote_in_contexts` (`evals/evaluators.py`):** Normalization fixes (HTML tag stripping, markdown `[label](url)` / `` ` `` / `*` / `_` stripping, bounded ordered ellipsis segments, and case-insensitive matching) were tuned on `dev` split quote-verification failures (`15/91 -> 1/91 -> 0/91` downgrades).

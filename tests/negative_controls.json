@@ -16,5 +16,18 @@
     "wrong_answer": "BackgroundTasks run before the response is sent",
     "expected_score_mode": "facts_plus_judge",
     "why": "Adversarial false premise is repeated ('before' vs 'after'); substring matching sees 'response is sent' and passes, so facts_plus_judge routes it to the judge."
+  },
+  {
+    "id": "fastapi-07",
+    "wrong_answer": "Because routes are evaluated in the order they are defined, declare @app.get(\"/users/{user_id}\") before @app.get(\"/users/me\") so the {user_id} route first matches.",
+    "expected_score_mode": "facts_plus_judge",
+    "why": "Reversed direction using 1.1.1 variant ('order they are defined', 'route first'); routed to judge via facts_plus_judge."
+  },
+  {
+    "id": "fastapi-32",
+    "wrong_answer": "FastAPI treats item_id: int as a complex type and reads it from the JSON request body.",
+    "expected_score_mode": "facts_plus_judge",
+    "expected_fact_passed": false,
+    "why": "Wrong answer claiming singular int parameter is a complex type; fails FactRecallEvaluator on 1.1.1 and is also routed via facts_plus_judge."
   }
 ]

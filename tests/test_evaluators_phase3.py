@@ -821,3 +821,5 @@ def test_negative_controls_route_to_facts_plus_judge() -> None:
         assert ex.score_mode.value == item["expected_score_mode"]
         score = fr.evaluate(ex, _make_result(item["wrong_answer"]))
         assert score.metadata["report_as"] == "coverage"
+        if "expected_fact_passed" in item:
+            assert score.passed is item["expected_fact_passed"]

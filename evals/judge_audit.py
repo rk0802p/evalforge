@@ -15,6 +15,9 @@ from evals.probes.closed_book import _abstained_or_negated, _facts_matched
 DEFAULT_RESULTS = Path("evals/probes/closed_book_results_openai_gpt-oss-20b.json")
 DEFAULT_CACHE = Path("evals/probes/.cache_openai_gpt-oss-20b.json")
 DEFAULT_OUT = Path("evals/probes/judge_audit_labels.json")
+DEFAULT_FAITHFULNESS = Path("experiments/faithfulness_crosscheck_dev.json")
+DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
+DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -125,21 +128,119 @@ def compute_judge_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any
     }
 
 
+def sample_claim_audit(
+    faithfulness_path: Path = DEFAULT_FAITHFULNESS,
+    experiment_path: Path = DEFAULT_EXPERIMENT,
+    *,
+    n_claims: int = 30,
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Sample N atomic claims from dev faithfulness results for blind human audit."""
+    fc = json.loads(faithfulness_path.read_text(encoding="utf-8"))
+    exp = json.loads(experiment_path.read_text(encoding="utf-8"))
+    ex_map = {r["example_id"]: r for r in exp.get("results", [])}
+    pool: list[dict[str, Any]] = []
+    for row in fc.get("results", []):
+        if row.get("status") != "scored":
+            continue
+        eid = row["example_id"]
+        ctxs = ex_map.get(eid, {}).get("retrieved_contexts", [])
+        for idx, c in enumerate(row.get("claims", [])):
+            pool.append(
+                {
+                    "example_id": eid,
+                    "claim_idx": idx,
+                    "query": row.get("query", ""),
+                    "claim": c.get("claim", ""),
+                    "evidence_quote": c.get("evidence_quote", ""),
+                    "judge_verdict": c.get("verdict") == "supported",
+                    "raw_verdict": c.get("verdict", ""),
+                    "retrieved_contexts": ctxs,
+                }
+            )
+    rng = random.Random(seed)
+    return rng.sample(pool, min(n_claims, len(pool)))
+
+
+def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute claim-level faithfulness judge-vs-human agreement and Cohen's kappa."""
+    labeled = [row for row in labels if "human_verdict" in row]
+    pairs = [(bool(r["judge_verdict"]), bool(r["human_verdict"])) for r in labeled]
+    raw, kappa = cohen_kappa(pairs)
+    return {
+        "n_labeled": len(labeled),
+        "judge_vs_human": {
+            "agree": sum(1 for a, b in pairs if a == b),
+            "total": len(pairs),
+            "raw_agreement": raw,
+            "cohen_kappa": kappa,
+        },
+    }
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Blind audit of closed-book judge vs matcher.")
+    parser = argparse.ArgumentParser(
+        description="Blind audit of closed-book judge or faithfulness claims."
+    )
+    parser.add_argument("--mode", choices=["closed_book", "claims"], default="closed_book")
     parser.add_argument("--results", type=Path, default=DEFAULT_RESULTS)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--faithfulness-path", type=Path, default=DEFAULT_FAITHFULNESS)
+    parser.add_argument("--experiment-path", type=Path, default=DEFAULT_EXPERIMENT)
+    parser.add_argument("--n-claims", type=int, default=30)
+    parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--judge-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
 
+    out_path = args.out or (DEFAULT_CLAIM_OUT if args.mode == "claims" else DEFAULT_OUT)
+
     if args.summary:
-        if not args.out.exists():
-            print(f"No labels file at {args.out}")
+        if not out_path.exists():
+            print(f"No labels file at {out_path}")
             return 1
-        data = json.loads(args.out.read_text(encoding="utf-8"))
-        print(json.dumps(compute_judge_audit_agreement(data), indent=2))
+        data = json.loads(out_path.read_text(encoding="utf-8"))
+        summary = (
+            compute_claim_audit_agreement(data)
+            if args.mode == "claims"
+            else compute_judge_audit_agreement(data)
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if args.mode == "claims":
+        samples = sample_claim_audit(
+            args.faithfulness_path,
+            args.experiment_path,
+            n_claims=args.n_claims,
+        )
+        labeled: list[dict[str, Any]] = []
+        for idx, item in enumerate(samples, 1):
+            print(f"\n=== [{idx}/{len(samples)}] {item['example_id']}#c{item['claim_idx']} ===")
+            print(f"Question: {item['query']}")
+            print(f"Claim: {item['claim']}")
+            print("Retrieved contexts:")
+            for c_i, ctx in enumerate(item["retrieved_contexts"], 1):
+                print(f"  [{c_i}] {ctx[:400].replace(chr(10), ' ')}")
+            while True:
+                ans = (
+                    input("Is this claim directly supported by the retrieved contexts? [y/n/q]: ")
+                    .strip()
+                    .lower()
+                )
+                if ans in {"y", "n", "q"}:
+                    break
+            if ans == "q":
+                break
+            row = {k: v for k, v in item.items() if k != "retrieved_contexts"}
+            row["human_verdict"] = ans == "y"
+            labeled.append(row)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            json.dumps(labeled, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print("\nClaim audit agreement summary:")
+        print(json.dumps(compute_claim_audit_agreement(labeled), indent=2))
         return 0
 
     samples = sample_judge_audit(
@@ -147,7 +248,7 @@ def main() -> int:
         args.cache,
         judge_model=args.judge_model,
     )
-    labeled: list[dict[str, Any]] = []
+    labeled = []
     for idx, item in enumerate(samples, 1):
         print(f"\n=== [{idx}/{len(samples)}] {item['example_id']}#s{item['sample_idx']} ===")
         print(f"Question: {item['question']}")
@@ -167,8 +268,8 @@ def main() -> int:
         row["human_verdict"] = ans == "y"
         labeled.append(row)
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(labeled, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(labeled, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print("\nAgreement summary:")
     print(json.dumps(compute_judge_audit_agreement(labeled), indent=2))
     return 0

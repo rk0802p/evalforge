@@ -2,6 +2,7 @@
 
 ## 1.1.1 (2026-12-09)
 - `dev`-only matcher variant repair (no edits to `test` split): added `"in the order"`, `"order they are defined"`, `"route first"`, `"/users/me") before` to `fastapi-07` variants, and `"simple (singular) type"` to `fastapi-32` variants.
+- **Facts frozen as of `1.1.1`:** further edits only for demonstrably wrong facts, each logged in this changelog.
 
 ## 1.1.0 (2026-12-09)
 - Facts repaired by the three-property demand/grounding/surface-robustness rule after inspecting closed-book outputs AND after one scored `dev` run on `1.0.1` (superseded). Note: the closed-book probe read `test` rows; no RAG evaluation scores exist on `test`.
