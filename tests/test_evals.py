@@ -399,3 +399,96 @@ def test_facts_matched_normalizes_whitespace_and_quotes_and_wilson_ci() -> None:
     assert _facts_matched(ans, ["Query(min_length=3, max_length=50)", 'tokenUrl="token"'])
     low, high = wilson_ci(15, 32)
     assert 0.30 < low < 0.4688 < high < 0.65
+
+
+def test_validate_reference_self_pass_discrimination_waivers_and_cross_match() -> None:
+    from app.corpus import CorpusSection
+    from evals.schema import FactSpec
+    from evals.validate import (
+        check_cross_match_lint,
+        check_discrimination_lint,
+        check_grounding,
+        check_reference_self_pass,
+    )
+
+    sections = {
+        "a.md#s1": CorpusSection(
+            section_id="a.md#s1",
+            path="a.md",
+            heading="S1",
+            text="Use BackgroundTasks and FastAPI common_word here.",
+        ),
+        "b.md#s2": CorpusSection(
+            section_id="b.md#s2",
+            path="b.md",
+            heading="S2",
+            text="FastAPI common_word appears in >25% of sections.",
+        ),
+        "c.md#s3": CorpusSection(
+            section_id="c.md#s3",
+            path="c.md",
+            heading="S3",
+            text="Another page without target.",
+        ),
+        "d.md#s4": CorpusSection(
+            section_id="d.md#s4",
+            path="d.md",
+            heading="S4",
+            text="Fourth section.",
+        ),
+        "e.md#s5": CorpusSection(
+            section_id="e.md#s5",
+            path="e.md",
+            heading="S5",
+            text="Fifth section.",
+        ),
+    }
+    ex1 = EvalExample(
+        id="ex-1",
+        split=Split.DEV,
+        question="What does FastAPI use for common_word?",
+        category=Category.FACTUAL_LOOKUP,
+        difficulty=Difficulty.EASY,
+        must_refuse=False,
+        gold_section_ids=["a.md#s1"],
+        required_facts=[
+            FactSpec(canonical="BackgroundTasks", variants=["common_word", "data"]),
+        ],
+        reference_answer="It uses a background queue.",  # misses canonical + variants!
+        expected_behavior="Cite BackgroundTasks.",
+        docs_commit="0124309edd2a59c8413716739e267c4f4e6e2d14",
+        dataset_version="1.1.0",
+        created_by="human",
+    )
+    # Grounding checks canonical only (passes even though variant 'data' isn't in a.md#s1)
+    assert check_grounding([ex1], sections) == []
+    # Hard gate catches reference_answer missing its fact group
+    assert len(check_reference_self_pass([ex1])) == 1
+
+    # Discrimination lint flags in_question, >25%_corpus, and common_short_word
+    warnings, waivers = check_discrimination_lint([ex1], sections)
+    joined = "\n".join(warnings)
+    assert "in_question" in joined
+    assert ">25%_corpus" in joined
+    assert "common_short_word" in joined
+    assert waivers == []
+
+    # Waivers move flagged terms out of warnings into waivers_applied
+    ex1_waived = ex1.model_copy(
+        update={
+            "lint_waivers": {"common_word": "test waiver", "data": "test waiver"},
+            "reference_answer": "Use BackgroundTasks.",
+        }
+    )
+    assert check_reference_self_pass([ex1_waived]) == []
+    w2, wa2 = check_discrimination_lint([ex1_waived], sections)
+    assert w2 == []
+    assert len(wa2) == 2
+
+    # Cross-match lint flags fact group matching >= 3 other reference_answers
+    others = [
+        ex1_waived.model_copy(update={"id": f"ex-{i}"}) for i in range(2, 6)
+    ]
+    cross = check_cross_match_lint([ex1_waived, *others], min_other_matches=3)
+    assert len(cross) >= 1
+    assert "matches 4 other refs" in cross[0]
