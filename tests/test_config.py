@@ -1,0 +1,47 @@
+from pathlib import Path
+
+import pytest
+
+from app.config import EvalConfig, load_config
+
+
+def test_config_hash_is_deterministic_across_key_order(tmp_path: Path) -> None:
+    yaml_a = tmp_path / "a.yaml"
+    yaml_b = tmp_path / "b.yaml"
+    yaml_a.write_text(
+        "model: gpt-4o-mini\nprompt_version: v1\nretriever_k: 3\n"
+        "chunk_size: 400\ntemperature: 0.0\nseed: 42\n",
+        encoding="utf-8",
+    )
+    yaml_b.write_text(
+        "seed: 42\ntemperature: 0.0\nchunk_size: 400\nretriever_k: 3\n"
+        "prompt_version: v1\nmodel: gpt-4o-mini\n",
+        encoding="utf-8",
+    )
+    cfg_a = load_config(yaml_a)
+    cfg_b = load_config(yaml_b)
+    assert cfg_a.config_hash == cfg_b.config_hash
+    assert len(cfg_a.config_hash) == 12
+
+
+def test_run_hash_changes_on_prompt_or_dataset_and_ignores_timestamp() -> None:
+    cfg = EvalConfig(model="gpt-4o-mini", temperature=0.0, seed=42)
+    h_base = cfg.run_hash(b"prompt v1", b"dataset v1")
+    h_same = cfg.run_hash(b"prompt v1", b"dataset v1")
+    h_prompt_edit = cfg.run_hash(b"prompt v1 edited", b"dataset v1")
+    h_data_edit = cfg.run_hash(b"prompt v1", b"dataset v1 edited")
+    h_seed_edit = EvalConfig(model="gpt-4o-mini", temperature=0.0, seed=99).run_hash(
+        b"prompt v1", b"dataset v1"
+    )
+
+    assert h_base == h_same
+    assert h_base != h_prompt_edit
+    assert h_base != h_data_edit
+    assert h_base != h_seed_edit
+
+
+def test_load_config_rejects_overlap_ge_chunk_size(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("model: gpt-4o-mini\nchunk_size: 100\nchunk_overlap: 100\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="chunk_overlap"):
+        load_config(bad)

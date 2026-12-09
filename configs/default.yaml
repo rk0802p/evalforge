@@ -1,0 +1,9 @@
+provider: openai
+model: gpt-4o-mini
+prompt_version: v1
+retriever_k: 3
+chunk_size: 400
+chunk_overlap: 50
+temperature: 0.0
+seed: 42
+docs_commit: 0124309edd2a59c8413716739e267c4f4e6e2d14
