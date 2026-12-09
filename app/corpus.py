@@ -21,6 +21,7 @@ class CorpusSection(BaseModel):
     path: str
     heading: str
     text: str
+    heading_path: str = ""
 
 
 def slugify_heading(heading: str) -> str:
@@ -46,7 +47,7 @@ def parse_markdown_sections(text: str, rel_path: str) -> list[CorpusSection]:
     """Split a markdown document into heading-anchored CorpusSection objects."""
     lines = text.splitlines(keepends=True)
     in_fence = False
-    headings: list[tuple[int, str]] = []
+    headings: list[tuple[int, int, str]] = []
     offset = 0
 
     for line in lines:
@@ -56,7 +57,7 @@ def parse_markdown_sections(text: str, rel_path: str) -> list[CorpusSection]:
         elif not in_fence:
             match = HEADING_RE.match(line.rstrip("\r\n"))
             if match:
-                headings.append((offset, match.group(2).strip()))
+                headings.append((offset, len(match.group(1)), match.group(2).strip()))
         offset += len(line)
 
     if not headings:
@@ -66,14 +67,19 @@ def parse_markdown_sections(text: str, rel_path: str) -> list[CorpusSection]:
                 path=rel_path,
                 heading=rel_path,
                 text=text.strip(),
+                heading_path=rel_path,
             )
         ]
 
     sections: list[CorpusSection] = []
     seen_slugs: dict[str, int] = {}
-    for idx, (start_pos, raw_heading) in enumerate(headings):
+    heading_stack: list[tuple[int, str]] = []
+    for idx, (start_pos, level, raw_heading) in enumerate(headings):
         end_pos = headings[idx + 1][0] if idx + 1 < len(headings) else len(text)
         heading_text, base_slug = _extract_heading_and_slug(raw_heading)
+        while heading_stack and heading_stack[-1][0] >= level:
+            heading_stack.pop()
+        heading_stack.append((level, heading_text))
         count = seen_slugs.get(base_slug, 0)
         seen_slugs[base_slug] = count + 1
         slug = base_slug if count == 0 else f"{base_slug}-{count}"
@@ -84,6 +90,7 @@ def parse_markdown_sections(text: str, rel_path: str) -> list[CorpusSection]:
                 path=rel_path,
                 heading=heading_text,
                 text=text[start_pos:end_pos].strip(),
+                heading_path=" > ".join(h for _, h in heading_stack),
             )
         )
     return sections
@@ -176,11 +183,40 @@ def _split_oversized_prose(block: str, max_chars: int) -> list[str]:
     return parts
 
 
+def _merge_small_section_chunks(texts: list[str], min_chars: int) -> list[str]:
+    """Merge chunks smaller than min_chars into a neighbor within the same section."""
+    if min_chars <= 0 or len(texts) <= 1:
+        return texts
+    merged = list(texts)
+    changed = True
+    while changed and len(merged) > 1:
+        changed = False
+        for i, text in enumerate(merged):
+            if len(text) < min_chars:
+                if i == 0:
+                    merged[1] = f"{text}\n\n{merged[1]}"
+                    merged.pop(0)
+                elif i == len(merged) - 1:
+                    merged[i - 1] = f"{merged[i - 1]}\n\n{text}"
+                    merged.pop(i)
+                else:
+                    if len(merged[i - 1]) <= len(merged[i + 1]):
+                        merged[i - 1] = f"{merged[i - 1]}\n\n{text}"
+                        merged.pop(i)
+                    else:
+                        merged[i + 1] = f"{text}\n\n{merged[i + 1]}"
+                        merged.pop(i)
+                changed = True
+                break
+    return merged
+
+
 def chunk_corpus_semantic(
     docs_dir: Path = DEFAULT_DOCS_DIR,
     chunk_size: int = 800,
+    min_chunk_size: int = 150,
 ) -> list[DocumentChunk]:
-    """Chunk corpus documents respecting both markdown headings and fenced code blocks."""
+    """Chunk corpus documents respecting headings, code fences, min size, and breadcrumbs."""
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
     if not docs_dir.exists():
@@ -200,32 +236,34 @@ def chunk_corpus_semantic(
             for blk in _split_section_into_blocks(sec.text):
                 atomic_blocks.extend(_split_oversized_prose(blk, chunk_size))
 
+            sec_texts: list[str] = []
             current_blocks: list[str] = []
             current_len = 0
             for blk in atomic_blocks:
                 sep = 2 if current_blocks else 0
                 if current_blocks and current_len + sep + len(blk) > chunk_size:
-                    chunks.append(
-                        DocumentChunk(
-                            chunk_id=f"{rel_path}::sem_{chunk_idx}",
-                            text="\n\n".join(current_blocks),
-                            source=rel_path,
-                            section_ids=[sec.section_id],
-                        )
-                    )
-                    chunk_idx += 1
+                    sec_texts.append("\n\n".join(current_blocks))
                     current_blocks = [blk]
                     current_len = len(blk)
                 else:
                     current_blocks.append(blk)
                     current_len += sep + len(blk)
             if current_blocks:
+                sec_texts.append("\n\n".join(current_blocks))
+
+            sec_texts = _merge_small_section_chunks(sec_texts, min_chunk_size)
+            breadcrumb = sec.heading_path or sec.heading
+            for text_body in sec_texts:
                 chunks.append(
                     DocumentChunk(
                         chunk_id=f"{rel_path}::sem_{chunk_idx}",
-                        text="\n\n".join(current_blocks),
+                        text=text_body,
                         source=rel_path,
                         section_ids=[sec.section_id],
+                        metadata={
+                            "breadcrumb": breadcrumb,
+                            "embed_text": f"{breadcrumb}\n{text_body}",
+                        },
                     )
                 )
                 chunk_idx += 1

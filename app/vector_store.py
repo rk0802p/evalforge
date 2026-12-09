@@ -230,7 +230,9 @@ class FAISSVectorStore:
     def add(self, chunks: list[DocumentChunk]) -> None:
         if not chunks:
             return
-        embeddings = self._embedder.embed([c.text for c in chunks])
+        embeddings = self._embedder.embed(
+            [c.metadata.get("embed_text", c.text) for c in chunks]
+        )
         self._index.add(embeddings)
         self._chunks.extend(chunks)
 

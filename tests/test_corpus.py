@@ -35,9 +35,14 @@ def test_semantic_chunker_respects_headings_and_never_splits_fences() -> None:
     sections = load_corpus_sections()
     chunks = chunk_corpus(chunk_size=800, strategy="semantic")
     assert len(chunks) >= len(sections)
+    by_section: dict[str, list[str]] = {}
     for chunk in chunks:
         assert len(chunk.section_ids) == 1, f"{chunk.chunk_id} crossed heading: {chunk.section_ids}"
-        assert chunk.section_ids[0] in sections
+        sid = chunk.section_ids[0]
+        assert sid in sections
+        by_section.setdefault(sid, []).append(chunk.text)
+        assert "breadcrumb" in chunk.metadata
+        assert chunk.metadata.get("embed_text", "").startswith(chunk.metadata["breadcrumb"] + "\n")
         in_fence = False
         fence_char = ""
         fence_len = 0
@@ -53,6 +58,11 @@ def test_semantic_chunker_respects_headings_and_never_splits_fences() -> None:
                 if len(stripped) >= fence_len and set(stripped) == {fence_char}:
                     in_fence = False
         assert not in_fence, f"Split code fence in {chunk.chunk_id}:\n{chunk.text}"
+
+    # Any section with >1 chunk must have merged <150-char chunks into a neighbor
+    for sid, texts in by_section.items():
+        if len(texts) > 1:
+            assert all(len(t) >= 150 for t in texts), f"Unmerged small chunk in {sid}"
 
 
 def test_openai_compatible_embedder_caches_and_l2_normalizes(
