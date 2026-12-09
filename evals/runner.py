@@ -36,6 +36,8 @@ class ExampleRunResult(BaseModel):
     answer: str
     refused: bool = False
     cited_section_ids: list[str] = Field(default_factory=list)
+    retrieved_section_ids: list[str] = Field(default_factory=list)
+    retrieved_contexts: list[str] = Field(default_factory=list)
     schema_valid: bool = True
     scores: list[EvalScore]
     latency_ms: float
@@ -154,6 +156,10 @@ def run_evaluation(
                 answer=rag_result.answer,
                 refused=rag_result.refused,
                 cited_section_ids=rag_result.cited_section_ids,
+                retrieved_section_ids=[
+                    sid for item in rag_result.retrieved_chunks for sid in item.chunk.section_ids
+                ],
+                retrieved_contexts=[item.chunk.text for item in rag_result.retrieved_chunks],
                 schema_valid=rag_result.schema_valid,
                 scores=scores,
                 latency_ms=rag_result.latency_ms,
