@@ -1,0 +1,22 @@
+# Phase 3 Evaluator Log
+
+## First-Pass Run Failures (Before Fixes)
+1. **`tests/test_evaluators_phase3.py` (`_make_example` schema mismatch):**
+   - *Failure:* `ValidationError` on `EvalExample` (`split` and `dataset_version` required, `docs_commit` instead of `source_docs_commit`, and `must_refuse=False` requires non-empty `required_facts`).
+   - *Fix:* Updated `_make_example` to use `Split`, `Category`, `Difficulty`, `RefusalSubtype`, `docs_commit`, `dataset_version`, and used `must_refuse=True` for the empty-facts case.
+2. **`app/rag.py` & `evals/evaluators.py` (`DocumentChunk.section_ids`):**
+   - *Failure:* `AttributeError` / `mypy` error referencing `item.chunk.section_id` when `DocumentChunk` stores `section_ids: list[str]`.
+   - *Fix:* Flattened `[sid for item in result.retrieved_chunks for sid in item.chunk.section_ids]`.
+3. **`app/prompts/v1.txt` (JSON example braces in `.format()`):**
+   - *Failure:* `KeyError: '"answer"'` in `test_rag_pipeline_answers_with_config_hash` because literal `{` and `}` in the JSON schema example were interpreted by `str.format`.
+   - *Fix:* Escaped literal JSON braces as `{{` and `}}` in `app/prompts/v1.txt`.
+
+## Second-Pass Refinements (Prompted by Review)
+1. **6-token same-sentence negation window in `FactRecallEvaluator`:**
+   - Narrowed the negation guard from a 45-character clause window to the same sentence (`[.!?\n]`), checking only the **6 tokens** immediately preceding the matched fact so adversarial premise corrections (e.g., *"That premise is wrong / false premise — FastAPI does support async def"*) pass cleanly.
+2. **Contradiction refusal handling in `BidirectionalRefusalEvaluator`:**
+   - Added detection for `refused=True` paired with a substantive non-refusal answer body (contradiction -> FAIL on `must_refuse`) and `refused=False` paired with `"I don't know"` text (phrase fallback), while allowing clean refusals that note what the context *does* cover (e.g., *"I don't know based on the provided context; the docs only cover BackgroundTasks."*).
+3. **Real closed-book cached generations + held-out separation:**
+   - Augmented the 25-case evaluator suites with real cached `openai/gpt-oss-20b` outputs containing natural hedging and negations, and created empty `tests/heldout/` templates for blind human-written cases.
+4. **Strict `estimate_cost_usd`:**
+   - Changed `estimate_cost_usd` to raise `ValueError` on unpriced models instead of silently returning `0.0`.

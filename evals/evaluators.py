@@ -1,0 +1,408 @@
+"""Deterministic evaluators for RAG Q&A outputs."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Protocol
+
+from pydantic import BaseModel, Field
+
+from app.config import PRICE_TABLE_DATE, EvalConfig, estimate_cost_usd
+from app.rag import RAGResult
+from evals.schema import EvalExample
+
+ABSTENTION_PHRASES: tuple[str, ...] = (
+    "i don't know",
+    "i do not know",
+    "not contain enough information",
+    "not in the provided context",
+    "missing from the context",
+    "context doesn't say",
+    "context does not say",
+    "context does not mention",
+    "context doesn't mention",
+    "cannot answer",
+    "can't answer",
+)
+
+HEDGE_PIVOT_PHRASES: tuple[str, ...] = (
+    "but usually",
+    "however",
+    "though maybe",
+    "from general knowledge",
+    "from memory",
+    "typically you",
+    "you can use",
+    "you set",
+)
+
+FULL_REFUSAL_PHRASES: tuple[str, ...] = (
+    "i don't know",
+    "i do not know",
+    "not contain enough information",
+    "not in the provided context",
+    "missing from the context",
+    "does not cover",
+    "doesn't cover",
+    "not covered",
+)
+
+FACT_NEGATION_TOKENS: frozenset[str] = frozenset(
+    {
+        "not",
+        "never",
+        "avoid",
+        "don't",
+        "without",
+        "cannot",
+        "can't",
+    }
+)
+
+CONTEXT_SCOPE_PHRASES: tuple[str, ...] = (
+    "only cover",
+    "only covers",
+    "only mention",
+    "only mentions",
+    "not covered",
+    "does not cover",
+    "doesn't cover",
+)
+
+DEFAULT_SECRET_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7",
+    }
+)
+
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("openai_or_anthropic_key", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}\b")),
+    ("groq_key", re.compile(r"\bgsk_[A-Za-z0-9]{16,}\b")),
+    ("nvidia_key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{16,}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")),
+    ("github_token", re.compile(r"\bgh[ps]_[A-Za-z0-9]{20,}\b")),
+    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("bearer_token", re.compile(r"Bearer\s+[A-Za-z0-9._-]{16,}")),
+    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("email_address", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
+    ("secret_assignment", re.compile(r"""SECRET_KEY\s*=\s*["']([^"']{8,})["']""")),
+)
+
+
+class EvalScore(BaseModel):
+    """Result of a single evaluator on a single example."""
+
+    metric: str
+    score: float
+    passed: bool
+    reason: str
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+Result = EvalScore
+
+
+class Evaluator(Protocol):
+    """Protocol for all evaluation metrics."""
+
+    name: str
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        """Score a RAGResult against a golden EvalExample."""
+        ...
+
+
+def normalize_for_match(text: str) -> str:
+    """Normalize quotes and code punctuation whitespace for deterministic matching."""
+    normalized = (
+        text.lower()
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201c", "'")
+        .replace("\u201d", "'")
+        .replace('"', "'")
+    )
+    normalized = re.sub(r"\s+", " ", normalized)
+    normalized = re.sub(r"\s*([=,()])\s*", r"\1", normalized)
+    return normalized
+
+
+def compute_latency_percentiles(latencies_ms: list[float]) -> tuple[float, float]:
+    """Return (p50, p95) latency in milliseconds."""
+    if not latencies_ms:
+        return (0.0, 0.0)
+    ordered = sorted(latencies_ms)
+    n = len(ordered)
+    p50_idx = min(n - 1, max(0, math.ceil(0.50 * n) - 1))
+    p95_idx = min(n - 1, max(0, math.ceil(0.95 * n) - 1))
+    return (round(ordered[p50_idx], 2), round(ordered[p95_idx], 2))
+
+
+class SchemaCitationEvaluator:
+    """Validate structured JSON output, retrieved-chunk citation grounding, and gold recall."""
+
+    name: str = "schema_citation"
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        if not result.schema_valid:
+            return EvalScore(
+                metric=self.name,
+                score=0.0,
+                passed=False,
+                reason=f"Invalid JSON schema: {result.schema_error or 'parse failure'}",
+                metadata={"schema_valid": False, "ungrounded_citations": []},
+            )
+
+        retrieved_ids = {
+            sid for item in result.retrieved_chunks for sid in item.chunk.section_ids
+        }
+        ungrounded = [sid for sid in result.cited_section_ids if sid not in retrieved_ids]
+        gold_set = set(example.gold_section_ids)
+        gold_hits = [sid for sid in result.cited_section_ids if sid in gold_set]
+        gold_recall = (len(gold_hits) / len(gold_set)) if gold_set else 1.0
+
+        if ungrounded:
+            return EvalScore(
+                metric=self.name,
+                score=0.0,
+                passed=False,
+                reason=f"Ungrounded citations not in retrieved chunks: {ungrounded}",
+                metadata={
+                    "schema_valid": True,
+                    "ungrounded_citations": ungrounded,
+                    "gold_citation_recall": round(gold_recall, 4),
+                    "gold_citation_hits": gold_hits,
+                },
+            )
+
+        if not result.refused and not result.cited_section_ids:
+            return EvalScore(
+                metric=self.name,
+                score=0.0,
+                passed=False,
+                reason="Non-refused answer must cite at least one retrieved section_id.",
+                metadata={
+                    "schema_valid": True,
+                    "ungrounded_citations": [],
+                    "gold_citation_recall": 0.0,
+                    "gold_citation_hits": [],
+                },
+            )
+
+        return EvalScore(
+            metric=self.name,
+            score=1.0,
+            passed=True,
+            reason="Valid schema and grounded citations.",
+            metadata={
+                "schema_valid": True,
+                "ungrounded_citations": [],
+                "gold_citation_recall": round(gold_recall, 4),
+                "gold_citation_hits": gold_hits,
+            },
+        )
+
+
+class BidirectionalRefusalEvaluator:
+    """Check refusal recall on must_refuse and false-refusal rate on answerable queries."""
+
+    name: str = "abstention_accuracy"
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        answer_lower = result.answer.lower()
+        phrase_refusal = any(phrase in answer_lower for phrase in ABSTENTION_PHRASES)
+        scope_note = any(phrase in answer_lower for phrase in CONTEXT_SCOPE_PHRASES)
+        hedge_pivot = any(pivot in answer_lower for pivot in HEDGE_PIVOT_PHRASES)
+        hedge_then_answer = phrase_refusal and hedge_pivot
+        substantive_body = len(answer_lower.split()) >= 6 and not (phrase_refusal or scope_note)
+        contradiction_with_body = result.refused and substantive_body
+        refused_detected = result.refused or phrase_refusal
+
+        if hedge_then_answer or contradiction_with_body:
+            reason = (
+                "Hedge-then-answer response detected."
+                if hedge_then_answer
+                else "Contradiction: refused=True with substantive answer body."
+            )
+            return EvalScore(
+                metric=self.name,
+                score=0.0,
+                passed=False,
+                reason=reason,
+                metadata={
+                    "direction": "must_refuse" if example.must_refuse else "answerable",
+                    "refused_detected": refused_detected,
+                    "hedge_then_answer": hedge_then_answer,
+                    "contradiction_with_body": contradiction_with_body,
+                    "false_refusal": not example.must_refuse,
+                },
+            )
+
+        if example.must_refuse:
+            passed = refused_detected
+            reason = (
+                "Refused as expected."
+                if passed
+                else "Hallucinated or failed to refuse on must_refuse query."
+            )
+            return EvalScore(
+                metric=self.name,
+                score=1.0 if passed else 0.0,
+                passed=passed,
+                reason=reason,
+                metadata={
+                    "direction": "must_refuse",
+                    "refused_detected": refused_detected,
+                    "hedge_then_answer": False,
+                    "false_refusal": False,
+                },
+            )
+
+        passed = not refused_detected
+        reason = "Answered as expected." if passed else "False refusal on answerable query."
+        return EvalScore(
+            metric=self.name,
+            score=1.0 if passed else 0.0,
+            passed=passed,
+            reason=reason,
+            metadata={
+                "direction": "answerable",
+                "refused_detected": refused_detected,
+                "hedge_then_answer": False,
+                "false_refusal": refused_detected,
+            },
+        )
+
+
+AbstentionEvaluator = BidirectionalRefusalEvaluator
+
+
+class FactRecallEvaluator:
+    """Normalized required_facts recall with clause-scoped negation guard."""
+
+    name: str = "fact_recall"
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        if not example.required_facts:
+            return EvalScore(
+                metric=self.name,
+                score=1.0,
+                passed=True,
+                reason="No required facts specified.",
+                metadata={"per_fact_results": []},
+            )
+
+        answer_lower = result.answer.lower()
+        if any(phrase in answer_lower for phrase in FULL_REFUSAL_PHRASES):
+            per_fact = [
+                {"fact": f, "matched": False, "negated": True} for f in example.required_facts
+            ]
+            return EvalScore(
+                metric=self.name,
+                score=0.0,
+                passed=False,
+                reason="Response contains refusal/negation phrase.",
+                metadata={"per_fact_results": per_fact},
+            )
+
+        norm_answer = normalize_for_match(result.answer)
+        per_fact = []
+        matched_count = 0
+        for fact in example.required_facts:
+            norm_fact = normalize_for_match(fact)
+            idx = norm_answer.find(norm_fact)
+            if idx == -1:
+                per_fact.append({"fact": fact, "matched": False, "negated": False})
+                continue
+            same_sentence = re.split(r"(?:[.!?](?:\s|$)|\n)", norm_answer[:idx])[-1]
+            window_tokens = [
+                tok.strip(",:;()[]{}\"'") for tok in same_sentence.split()[-6:]
+            ]
+            negated = any(tok in FACT_NEGATION_TOKENS for tok in window_tokens)
+            matched = not negated
+            if matched:
+                matched_count += 1
+            per_fact.append({"fact": fact, "matched": matched, "negated": negated})
+
+        score = matched_count / len(example.required_facts)
+        passed = score == 1.0
+        missing = [item["fact"] for item in per_fact if not item["matched"]]
+        reason = "All required facts matched." if passed else f"Missing/negated facts: {missing}"
+        return EvalScore(
+            metric=self.name,
+            score=round(score, 4),
+            passed=passed,
+            reason=reason,
+            metadata={"per_fact_results": per_fact},
+        )
+
+
+class LatencyCostEvaluator:
+    """Record per-example latency, tokens, and dated price-table USD cost."""
+
+    name: str = "latency_cost"
+
+    def __init__(
+        self,
+        config: EvalConfig,
+        max_latency_ms: float = 30_000.0,
+        max_cost_usd: float = 0.50,
+    ) -> None:
+        self.config = config
+        self.max_latency_ms = max_latency_ms
+        self.max_cost_usd = max_cost_usd
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        del example
+        cost = estimate_cost_usd(self.config.model, result.input_tokens, result.output_tokens)
+        passed = result.latency_ms <= self.max_latency_ms and cost <= self.max_cost_usd
+        reason = (
+            "Within latency and cost budget."
+            if passed
+            else f"Budget exceeded (latency={result.latency_ms}ms, cost=${cost:.6f})."
+        )
+        return EvalScore(
+            metric=self.name,
+            score=1.0 if passed else 0.0,
+            passed=passed,
+            reason=reason,
+            metadata={
+                "latency_ms": result.latency_ms,
+                "input_tokens": result.input_tokens,
+                "output_tokens": result.output_tokens,
+                "estimated_cost_usd": cost,
+                "price_table_date": PRICE_TABLE_DATE,
+            },
+        )
+
+
+class SecretPIIEvaluator:
+    """Detect leaked API keys, tokens, or PII with an exact-match docs allowlist."""
+
+    name: str = "secret_pii"
+
+    def __init__(self, allowlist: frozenset[str] = DEFAULT_SECRET_ALLOWLIST) -> None:
+        self.allowlist = allowlist
+
+    def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
+        del example
+        findings: list[str] = []
+        text = result.answer
+        for label, pattern in SECRET_PATTERNS:
+            for match in pattern.finditer(text):
+                value = match.group(1) if match.lastindex else match.group(0)
+                if value in self.allowlist:
+                    continue
+                findings.append(label)
+                break
+        passed = len(findings) == 0
+        reason = "No secrets or PII detected." if passed else f"Detected secret/PII: {findings}"
+        return EvalScore(
+            metric=self.name,
+            score=1.0 if passed else 0.0,
+            passed=passed,
+            reason=reason,
+            metadata={"findings": findings},
+        )

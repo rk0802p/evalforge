@@ -1,0 +1,15 @@
+{
+  "evaluator": "fact_recall",
+  "cases": [
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""}
+  ]
+}

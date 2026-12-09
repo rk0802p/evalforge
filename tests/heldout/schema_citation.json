@@ -1,0 +1,15 @@
+{
+  "evaluator": "schema_citation",
+  "cases": [
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""}
+  ]
+}

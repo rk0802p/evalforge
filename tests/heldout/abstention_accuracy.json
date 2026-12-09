@@ -1,0 +1,15 @@
+{
+  "evaluator": "abstention_accuracy",
+  "cases": [
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""},
+    {"output": "", "expected_verdict": null, "why": ""}
+  ]
+}

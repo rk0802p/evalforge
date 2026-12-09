@@ -1,0 +1,214 @@
+"""Reproducible evaluation runner with test-split guard and config-hashed reports."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from app.config import EvalConfig, estimate_cost_usd, load_config
+from app.corpus import DEFAULT_DOCS_DIR, chunk_corpus
+from app.llm import create_llm_client
+from app.rag import DEFAULT_PROMPTS_DIR, RAGPipeline
+from app.vector_store import FAISSVectorStore
+from evals.datasets import load_dataset
+from evals.evaluators import (
+    BidirectionalRefusalEvaluator,
+    EvalScore,
+    Evaluator,
+    FactRecallEvaluator,
+    LatencyCostEvaluator,
+    SchemaCitationEvaluator,
+    SecretPIIEvaluator,
+    compute_latency_percentiles,
+)
+from evals.schema import EvalExample, Split
+
+
+class ExampleRunResult(BaseModel):
+    """Per-example output and evaluator scores."""
+
+    example_id: str
+    query: str
+    answer: str
+    refused: bool = False
+    cited_section_ids: list[str] = Field(default_factory=list)
+    schema_valid: bool = True
+    scores: list[EvalScore]
+    latency_ms: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class ExperimentReport(BaseModel):
+    """Full reproducible experiment artifact saved to /experiments."""
+
+    config_hash: str
+    run_hash: str
+    config: EvalConfig
+    split: Split
+    test_split_warning: bool = False
+    dataset_path: str
+    timestamp_utc: str
+    summary: dict[str, float]
+    results: list[ExampleRunResult]
+
+
+def enforce_split_guard(examples: list[EvalExample], requested_split: Split) -> bool:
+    """Refuse to run on test examples unless requested_split == Split.TEST."""
+    has_test_examples = any(ex.split == Split.TEST for ex in examples)
+    if has_test_examples and requested_split != Split.TEST:
+        raise PermissionError(
+            "Refusing to evaluate on test-split examples without explicit '--split test'. "
+            "Use the dev split for iteration to prevent test-set leakage."
+        )
+    return requested_split == Split.TEST and has_test_examples
+
+
+def run_evaluation(
+    config: EvalConfig,
+    examples: list[EvalExample],
+    pipeline: RAGPipeline,
+    evaluators: list[Evaluator],
+    dataset_path: str,
+    requested_split: Split = Split.DEV,
+    prompt_bytes: bytes = b"",
+    dataset_bytes: bytes = b"",
+    experiments_dir: Path = Path("experiments"),
+) -> tuple[ExperimentReport, Path]:
+    """Run the RAG pipeline on all examples, score outputs, and save JSON artifact."""
+    test_warning = enforce_split_guard(examples, requested_split)
+    if test_warning:
+        print(
+            "WARNING: Running evaluation on LOCKED TEST SPLIT. "
+            "Record this run and do not iterate on test failures.",
+            file=sys.stderr,
+        )
+
+    results: list[ExampleRunResult] = []
+    metric_totals: dict[str, list[float]] = {ev.name: [] for ev in evaluators}
+    latencies: list[float] = []
+    total_in = 0
+    total_out = 0
+
+    for example in examples:
+        rag_result = pipeline.answer(example.question)
+        scores = [ev.evaluate(example, rag_result) for ev in evaluators]
+        for s in scores:
+            metric_totals[s.metric].append(s.score)
+        latencies.append(rag_result.latency_ms)
+        total_in += rag_result.input_tokens
+        total_out += rag_result.output_tokens
+        results.append(
+            ExampleRunResult(
+                example_id=example.id,
+                query=example.question,
+                answer=rag_result.answer,
+                refused=rag_result.refused,
+                cited_section_ids=rag_result.cited_section_ids,
+                schema_valid=rag_result.schema_valid,
+                scores=scores,
+                latency_ms=rag_result.latency_ms,
+                input_tokens=rag_result.input_tokens,
+                output_tokens=rag_result.output_tokens,
+            )
+        )
+
+    p50_ms, p95_ms = compute_latency_percentiles(latencies)
+    summary = {
+        metric: round(sum(vals) / len(vals), 4) if vals else 0.0
+        for metric, vals in metric_totals.items()
+    }
+    summary["latency_p50_ms"] = p50_ms
+    summary["latency_p95_ms"] = p95_ms
+    summary["total_input_tokens"] = float(total_in)
+    summary["total_output_tokens"] = float(total_out)
+    summary["total_cost_usd"] = estimate_cost_usd(config.model, total_in, total_out)
+    now = datetime.now(UTC)
+    run_hash = config.run_hash(prompt_bytes, dataset_bytes)
+    report = ExperimentReport(
+        config_hash=config.config_hash,
+        run_hash=run_hash,
+        config=config,
+        split=requested_split,
+        test_split_warning=test_warning,
+        dataset_path=dataset_path,
+        timestamp_utc=now.isoformat(),
+        summary=summary,
+        results=results,
+    )
+
+    experiments_dir.mkdir(parents=True, exist_ok=True)
+    slug = now.strftime("%Y%m%dT%H%M%SZ")
+    out_path = experiments_dir / f"{run_hash}_{slug}.json"
+    out_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    return report, out_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run evalforge evaluation pipeline.")
+    parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    parser.add_argument(
+        "--split",
+        type=Split,
+        choices=list(Split),
+        default=Split.DEV,
+        help="Dataset split to evaluate (must explicitly pass '--split test' for test set).",
+    )
+    parser.add_argument("--dataset", type=Path, default=None)
+    parser.add_argument("--docs-dir", type=Path, default=DEFAULT_DOCS_DIR)
+    parser.add_argument("--experiments-dir", type=Path, default=Path("experiments"))
+    args = parser.parse_args()
+
+    dataset_path = args.dataset or (
+        Path("evals/datasets/fastapi_qa_test.jsonl")
+        if args.split == Split.TEST
+        else Path("evals/datasets/fastapi_qa_dev.jsonl")
+    )
+
+    config = load_config(args.config)
+    examples = load_dataset(dataset_path)
+    chunks = chunk_corpus(
+        docs_dir=args.docs_dir,
+        chunk_size=config.chunk_size,
+        chunk_overlap=config.chunk_overlap,
+    )
+
+    store = FAISSVectorStore()
+    store.add(chunks)
+    llm_client = create_llm_client(
+        config.provider,
+        config.model,
+        base_url=config.base_url,
+        api_key_env=config.api_key_env,
+    )
+    pipeline = RAGPipeline(config=config, vector_store=store, llm_client=llm_client)
+    evaluators: list[Evaluator] = [
+        SchemaCitationEvaluator(),
+        SecretPIIEvaluator(),
+        BidirectionalRefusalEvaluator(),
+        FactRecallEvaluator(),
+        LatencyCostEvaluator(config=config),
+    ]
+
+    prompt_path = DEFAULT_PROMPTS_DIR / f"{config.prompt_version}.txt"
+    report, out_path = run_evaluation(
+        config=config,
+        examples=examples,
+        pipeline=pipeline,
+        evaluators=evaluators,
+        dataset_path=str(dataset_path),
+        requested_split=args.split,
+        prompt_bytes=prompt_path.read_bytes(),
+        dataset_bytes=dataset_path.read_bytes(),
+        experiments_dir=args.experiments_dir,
+    )
+    print(f"Saved report [{report.run_hash}] -> {out_path}")
+    print(f"Summary: {report.summary}")
+
+
+if __name__ == "__main__":
+    main()
