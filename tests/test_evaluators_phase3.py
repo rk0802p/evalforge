@@ -496,9 +496,9 @@ def _fact_recall_cases() -> list[LabeledCase]:
             True,
         ),
         LabeledCase(
-            "fact-pass-empty-facts",
-            _make_example(must_refuse=True),
-            _make_result("Any answer."),
+            "fact-pass-single-word-boundary",
+            _make_example(required_facts=["422"]),
+            _make_result("FastAPI returns 422."),
             True,
         ),
         LabeledCase(

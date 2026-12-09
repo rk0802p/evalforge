@@ -24,6 +24,7 @@ from evals.evaluators import (
     SchemaCitationEvaluator,
     SecretPIIEvaluator,
     compute_latency_percentiles,
+    resolve_answer_passed,
 )
 from evals.schema import EvalExample, ScoreMode, Split
 
@@ -39,6 +40,7 @@ class ExampleRunResult(BaseModel):
     retrieved_section_ids: list[str] = Field(default_factory=list)
     retrieved_contexts: list[str] = Field(default_factory=list)
     schema_valid: bool = True
+    answer_passed: bool | None = None
     scores: list[EvalScore]
     latency_ms: float
     retry_count: int = 0
@@ -116,21 +118,33 @@ def run_evaluation(
     for example in examples:
         rag_result = pipeline.answer(example.question)
         scores = [ev.evaluate(example, rag_result) for ev in evaluators]
+        fact_passed_val: bool | None = None
         for s in scores:
             if s.metric == "latency_cost":
                 continue
             if s.metric == "fact_recall":
-                if example.must_refuse:
+                fact_passed_val = s.passed
+                if example.must_refuse or s.status == "na":
+                    if (
+                        not example.must_refuse
+                        and "interpretation_coverage" in s.metadata
+                    ):
+                        fact_coverage_vals.append(float(s.metadata["interpretation_coverage"]))
                     continue
-                if example.score_mode == ScoreMode.FACTS:
+                if (
+                    example.score_mode == ScoreMode.FACTS
+                    and s.score is not None
+                    and s.passed is not None
+                ):
                     fact_scores_strict.append(s.score)
                     fact_passes_strict.append(s.passed)
                     metric_totals[s.metric].append(s.score)
-                else:
+                elif s.score is not None:
                     fact_coverage_vals.append(s.score)
                 continue
-            metric_totals[s.metric].append(s.score)
-            if s.metric == "schema_citation" and not s.passed:
+            if s.score is not None:
+                metric_totals[s.metric].append(s.score)
+            if s.metric == "schema_citation" and s.passed is False:
                 reason_low = s.reason.lower()
                 if not rag_result.schema_valid:
                     schema_invalid_json += 1
@@ -142,10 +156,15 @@ def run_evaluation(
                     schema_other_failure += 1
             elif s.metric == "abstention_accuracy":
                 if example.must_refuse:
-                    must_refuse_passes.append(s.passed)
+                    must_refuse_passes.append(bool(s.passed))
                 else:
                     answerable_false_refusals.append(bool(s.metadata.get("false_refusal", False)))
 
+        answer_passed = resolve_answer_passed(
+            example.score_mode,
+            fact_passed=fact_passed_val,
+            judge_passed=None,
+        )
         latencies.append(rag_result.latency_ms)
         total_retries += rag_result.retry_count
         total_backoff_ms += rag_result.backoff_wait_ms
@@ -163,6 +182,7 @@ def run_evaluation(
                 ],
                 retrieved_contexts=[item.chunk.text for item in rag_result.retrieved_chunks],
                 schema_valid=rag_result.schema_valid,
+                answer_passed=answer_passed,
                 scores=scores,
                 latency_ms=rag_result.latency_ms,
                 retry_count=rag_result.retry_count,

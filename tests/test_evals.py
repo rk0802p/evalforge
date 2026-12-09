@@ -699,3 +699,61 @@ def test_faithfulness_refusal_na_and_quote_downgrade() -> None:
     assert len(seen_bodies) == 2
     assert seen_bodies[0]["response_format"]["type"] == "json_schema"
     assert seen_bodies[0]["max_tokens"] == 2048
+
+
+def test_judge_only_fact_recall_returns_na_and_score_mode_routing() -> None:
+    from app.rag import RAGResult
+    from evals.evaluators import FactRecallEvaluator, resolve_answer_passed
+    from evals.schema import ScoreMode
+
+    fr = FactRecallEvaluator()
+    ex_jo = EvalExample(
+        id="amb-1",
+        split=Split.DEV,
+        question="How do I read a value?",
+        category=Category.AMBIGUOUS,
+        difficulty=Difficulty.MEDIUM,
+        must_refuse=False,
+        score_mode=ScoreMode.JUDGE_ONLY,
+        gold_section_ids=["tutorial/body.md#request-body-path-query-parameters"],
+        required_facts=["path parameter", "Pydantic model"],
+        reference_answer="Depends on path, query, or Pydantic model.",
+        expected_behavior="Cover multiple interpretations.",
+        docs_commit="0124309edd2a59c8413716739e267c4f4e6e2d14",
+        dataset_version="1.1.1",
+        created_by="human",
+    )
+    sc = fr.evaluate(
+        ex_jo,
+        RAGResult(
+            query=ex_jo.question,
+            answer="Use a Pydantic model.",
+            retrieved_chunks=[],
+            config_hash="cfg",
+            latency_ms=1.0,
+        ),
+    )
+    assert sc.status == "na"
+    assert sc.score is None
+    assert sc.passed is None
+    assert sc.metadata["interpretation_coverage"] == 0.5
+
+    # Routing across all 3 score_modes
+    assert resolve_answer_passed(ScoreMode.FACTS, fact_passed=True, judge_passed=False) is True
+    assert resolve_answer_passed(ScoreMode.FACTS, fact_passed=False, judge_passed=True) is False
+    assert (
+        resolve_answer_passed(ScoreMode.JUDGE_ONLY, fact_passed=None, judge_passed=False) is False
+    )
+    assert resolve_answer_passed(ScoreMode.JUDGE_ONLY, fact_passed=None, judge_passed=True) is True
+    assert (
+        resolve_answer_passed(ScoreMode.FACTS_PLUS_JUDGE, fact_passed=True, judge_passed=False)
+        is False
+    )
+    assert (
+        resolve_answer_passed(ScoreMode.FACTS_PLUS_JUDGE, fact_passed=True, judge_passed=True)
+        is True
+    )
+    assert (
+        resolve_answer_passed(ScoreMode.FACTS_PLUS_JUDGE, fact_passed=True, judge_passed=None)
+        is None
+    )

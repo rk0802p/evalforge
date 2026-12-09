@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -95,8 +95,9 @@ class EvalScore(BaseModel):
     """Result of a single evaluator on a single example."""
 
     metric: str
-    score: float
-    passed: bool
+    score: float | None
+    passed: bool | None
+    status: Literal["scored", "na"] = "scored"
     reason: str
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -330,11 +331,27 @@ class FactRecallEvaluator:
             if example.must_refuse
             else ("coverage" if example.score_mode != ScoreMode.FACTS else "correct")
         )
-        if not specs:
+        if example.must_refuse:
             return EvalScore(
                 metric=self.name,
-                score=1.0,
-                passed=True,
+                score=None,
+                passed=None,
+                status="na",
+                reason="Refusal example: fact recall is N/A.",
+                metadata={
+                    "per_fact_results": [],
+                    "score_mode": example.score_mode.value,
+                    "report_as": "na",
+                },
+            )
+
+        if not specs:
+            is_judge_only = example.score_mode == ScoreMode.JUDGE_ONLY
+            return EvalScore(
+                metric=self.name,
+                score=None if is_judge_only else 1.0,
+                passed=None if is_judge_only else True,
+                status="na" if is_judge_only else "scored",
                 reason="No required facts specified.",
                 metadata={
                     "per_fact_results": [],
@@ -394,7 +411,24 @@ class FactRecallEvaluator:
             )
 
         score = matched_count / len(specs)
-        passed = True if example.score_mode == ScoreMode.JUDGE_ONLY else (score == 1.0)
+        if example.score_mode == ScoreMode.JUDGE_ONLY:
+            return EvalScore(
+                metric=self.name,
+                score=None,
+                passed=None,
+                status="na",
+                reason=(
+                    f"judge_only: interpretation coverage "
+                    f"{matched_count}/{len(specs)} (info only)."
+                ),
+                metadata={
+                    "per_fact_results": per_fact,
+                    "score_mode": example.score_mode.value,
+                    "report_as": "judge_only",
+                    "interpretation_coverage": round(score, 4),
+                },
+            )
+        passed = score == 1.0
         missing = [item["fact"] for item in per_fact if not item["matched"]]
         reason = (
             f"All required facts matched ({report_as})."
@@ -405,6 +439,7 @@ class FactRecallEvaluator:
             metric=self.name,
             score=round(score, 4),
             passed=passed,
+            status="scored",
             reason=reason,
             metadata={
                 "per_fact_results": per_fact,
@@ -412,6 +447,21 @@ class FactRecallEvaluator:
                 "report_as": report_as,
             },
         )
+
+
+def resolve_answer_passed(
+    score_mode: ScoreMode,
+    fact_passed: bool | None,
+    judge_passed: bool | None,
+) -> bool | None:
+    """Route final answer_passed verdict according to example.score_mode."""
+    if score_mode == ScoreMode.FACTS:
+        return fact_passed
+    if score_mode == ScoreMode.JUDGE_ONLY:
+        return judge_passed
+    if fact_passed is None or judge_passed is None:
+        return None
+    return bool(fact_passed and judge_passed)
 
 
 class LatencyCostEvaluator:
