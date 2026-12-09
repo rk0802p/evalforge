@@ -44,8 +44,15 @@ class EvalConfig(BaseModel):
 
     @property
     def config_hash(self) -> str:
-        """Return a deterministic 12-char SHA-256 hex digest of this config."""
-        canonical = json.dumps(self.model_dump(), sort_keys=True, separators=(",", ":"))
+        """Return a deterministic 12-char SHA-256 hex digest of this config and prompt."""
+        prompt_path = Path(__file__).parent / "prompts" / f"{self.prompt_version}.txt"
+        prompt_sha = (
+            hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+            if prompt_path.exists()
+            else ""
+        )
+        payload = {"config": self.model_dump(), "prompt_sha256": prompt_sha}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
     def run_hash(self, prompt_bytes: bytes, dataset_bytes: bytes) -> str:

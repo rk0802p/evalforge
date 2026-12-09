@@ -88,8 +88,7 @@ class RAGPipeline:
         start = time.perf_counter()
         retrieved = self.vector_store.search(query, k=self.config.retriever_k)
         context_block = "\n\n".join(
-            f"[{', '.join(item.chunk.section_ids) or item.chunk.chunk_id}] "
-            f"({item.chunk.chunk_id}) {item.chunk.text}"
+            f"[{', '.join(item.chunk.section_ids) or item.chunk.chunk_id}]\n{item.chunk.text}"
             for item in retrieved
         )
         prompt = self.prompt_template.format(context=context_block, query=query)

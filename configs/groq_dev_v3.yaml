@@ -1,0 +1,12 @@
+provider: groq
+model: openai/gpt-oss-20b
+prompt_version: v3
+retriever_k: 5
+chunk_size: 800
+chunk_overlap: 50
+chunking_strategy: semantic
+embedding_provider: gemini
+embedding_model: models/gemini-embedding-001
+temperature: 0.0
+seed: 42
+docs_commit: 0124309edd2a59c8413716739e267c4f4e6e2d14

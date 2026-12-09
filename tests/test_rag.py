@@ -61,3 +61,24 @@ def test_rag_pipeline_answers_with_config_hash() -> None:
     assert "BaseModel" in result.answer
     assert len(result.retrieved_chunks) == 1
     assert "Pydantic BaseModel" in stub.last_prompt
+
+
+def test_rag_pipeline_renders_only_section_ids_in_v3_prompt() -> None:
+    cfg = EvalConfig(model="stub-model", retriever_k=1, prompt_version="v3")
+    store = FAISSVectorStore()
+    chunks = chunk_text(
+        "FastAPI uses Pydantic BaseModel.",
+        source="tutorial/body.md",
+        section_ids=["tutorial/body.md#declare-it"],
+    )
+    store.add(chunks)
+    stub = StubLLMClient(
+        '{"answer": "Use BaseModel.", "refused": false, '
+        '"cited_section_ids": ["tutorial/body.md#declare-it"]}'
+    )
+    pipeline = RAGPipeline(config=cfg, vector_store=store, llm_client=stub)
+
+    result = pipeline.answer("How do I declare a body?")
+    assert "[tutorial/body.md#declare-it]\n" in stub.last_prompt
+    assert "::chunk_0" not in stub.last_prompt
+    assert result.cited_section_ids == ["tutorial/body.md#declare-it"]

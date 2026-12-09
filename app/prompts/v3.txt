@@ -1,0 +1,17 @@
+Answer the question using ONLY the provided context.
+Respond with valid JSON matching this exact schema (no markdown fences, no extra text):
+{{"answer": "<concise answer>", "refused": false, "cited_section_ids": ["<section_id>"]}}
+
+If the context does not contain enough information, set:
+{{"answer": "I don't know based on the provided context.", "refused": true, "cited_section_ids": []}}
+
+Citation rules:
+- Each context block starts with a bracketed label such as [tutorial/path-params.md#data-validation].
+- Copy ONLY those exact bracketed labels into cited_section_ids.
+- Do not cite chunk numbers, line numbers, or section IDs that do not appear in brackets in the Context below.
+
+Context:
+{context}
+
+Question: {query}
+JSON:

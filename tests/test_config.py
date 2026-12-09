@@ -22,6 +22,8 @@ def test_config_hash_is_deterministic_across_key_order(tmp_path: Path) -> None:
     cfg_b = load_config(yaml_b)
     assert cfg_a.config_hash == cfg_b.config_hash
     assert len(cfg_a.config_hash) == 12
+    cfg_v3 = EvalConfig(model="gpt-4o-mini", prompt_version="v3")
+    assert cfg_v3.config_hash != cfg_a.config_hash
 
 
 def test_run_hash_changes_on_prompt_or_dataset_and_ignores_timestamp() -> None:
