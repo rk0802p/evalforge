@@ -806,3 +806,71 @@ def test_quote_in_contexts_normalization_and_ellipsis_guardrails() -> None:
         contexts,
     )
     assert not quote_in_contexts("the... and", contexts)
+
+
+def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from evals.judge_audit import score_claim_audit_sheet
+
+    sheet_path = tmp_path / "claim_audit_sheet.json"
+    key_path = tmp_path / "claim_audit_sheet_key.json"
+    sheet_path.write_text(
+        json.dumps(
+            [
+                {
+                    "audit_id": "ex-1#c0",
+                    "claim": "c0",
+                    "evidence_quote": "q0",
+                    "human_verdict": True,
+                },
+                {
+                    "audit_id": "ex-1#c1",
+                    "claim": "c1",
+                    "evidence_quote": "q1",
+                    "human_verdict": False,
+                },
+                {
+                    "audit_id": "ex-2#c0",
+                    "claim": "c2",
+                    "evidence_quote": "q2",
+                    "human_verdict": False,
+                },
+                {
+                    "audit_id": "ex-2#c1",
+                    "claim": "c3",
+                    "evidence_quote": "q3",
+                    "human_verdict": None,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    key_path.write_text(
+        json.dumps(
+            [
+                {"audit_id": "ex-1#c0", "judge_verdict": True, "raw_verdict": "supported"},
+                {"audit_id": "ex-1#c1", "judge_verdict": True, "raw_verdict": "supported"},
+                {"audit_id": "ex-2#c0", "judge_verdict": False, "raw_verdict": "unsupported"},
+                {"audit_id": "ex-2#c1", "judge_verdict": True, "raw_verdict": "supported"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = score_claim_audit_sheet(sheet_path, key_path)
+    assert summary["n_labeled"] == 3
+    jvh = summary["judge_vs_human"]
+    assert jvh["agree"] == 2
+    assert jvh["total"] == 3
+    assert jvh["percent_agreement"] == 66.67
+    assert jvh["confusion_matrix"] == {
+        "both_supported": 1,
+        "judge_supported_human_unsupported": 1,
+        "judge_unsupported_human_supported": 0,
+        "both_unsupported": 1,
+    }
+    assert len(summary["disagreements"]) == 1
+    assert summary["disagreements"][0]["audit_id"] == "ex-1#c1"

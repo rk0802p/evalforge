@@ -166,18 +166,58 @@ def sample_claim_audit(
 
 def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
     """Compute claim-level faithfulness judge-vs-human agreement and Cohen's kappa."""
-    labeled = [row for row in labels if "human_verdict" in row]
+    labeled = [row for row in labels if row.get("human_verdict") is not None]
     pairs = [(bool(r["judge_verdict"]), bool(r["human_verdict"])) for r in labeled]
     raw, kappa = cohen_kappa(pairs)
+    tp = sum(1 for j, h in pairs if j and h)
+    fp = sum(1 for j, h in pairs if j and not h)
+    fn = sum(1 for j, h in pairs if not j and h)
+    tn = sum(1 for j, h in pairs if not j and not h)
+    disagreements = [
+        {
+            "audit_id": r.get("audit_id", f"{r.get('example_id', '')}#c{r.get('claim_idx', '')}"),
+            "claim": r.get("claim", ""),
+            "evidence_quote": r.get("evidence_quote", ""),
+            "judge_verdict": bool(r["judge_verdict"]),
+            "human_verdict": bool(r["human_verdict"]),
+        }
+        for r in labeled
+        if bool(r["judge_verdict"]) != bool(r["human_verdict"])
+    ]
     return {
         "n_labeled": len(labeled),
         "judge_vs_human": {
             "agree": sum(1 for a, b in pairs if a == b),
             "total": len(pairs),
+            "percent_agreement": round(raw * 100.0, 2),
             "raw_agreement": raw,
             "cohen_kappa": kappa,
+            "confusion_matrix": {
+                "both_supported": tp,
+                "judge_supported_human_unsupported": fp,
+                "judge_unsupported_human_supported": fn,
+                "both_unsupported": tn,
+            },
         },
+        "disagreements": disagreements,
     }
+
+
+def score_claim_audit_sheet(
+    sheet_path: Path = DEFAULT_CLAIM_SHEET,
+    key_path: Path = DEFAULT_CLAIM_KEY,
+) -> dict[str, Any]:
+    """Join a filled blind claim_audit_sheet.json with claim_audit_sheet_key.json and score."""
+    sheet_rows = json.loads(sheet_path.read_text(encoding="utf-8"))
+    key_rows = json.loads(key_path.read_text(encoding="utf-8"))
+    key_by_id = {row["audit_id"]: row for row in key_rows}
+    merged: list[dict[str, Any]] = []
+    for row in sheet_rows:
+        aid = row["audit_id"]
+        if aid not in key_by_id:
+            raise KeyError(f"Missing audit_id {aid!r} in key file {key_path}")
+        merged.append({**row, **key_by_id[aid]})
+    return compute_claim_audit_agreement(merged)
 
 
 def main() -> int:
@@ -194,9 +234,19 @@ def main() -> int:
     parser.add_argument("--judge-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--export", action="store_true")
+    parser.add_argument("--score", action="store_true")
     args = parser.parse_args()
 
     out_path = args.out or (DEFAULT_CLAIM_OUT if args.mode == "claims" else DEFAULT_OUT)
+
+    if args.score and args.mode == "claims":
+        sheet_path = args.out or DEFAULT_CLAIM_SHEET
+        key_path = sheet_path.with_name(sheet_path.stem + "_key.json")
+        if not sheet_path.exists() or not key_path.exists():
+            print(f"Missing sheet ({sheet_path}) or key ({key_path})")
+            return 1
+        print(json.dumps(score_claim_audit_sheet(sheet_path, key_path), indent=2))
+        return 0
 
     if args.export and args.mode == "claims":
         samples = sample_claim_audit(
