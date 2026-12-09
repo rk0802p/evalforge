@@ -16,8 +16,17 @@ from evals.evaluators import (
     SchemaCitationEvaluator,
     SecretPIIEvaluator,
     compute_latency_percentiles,
+    match_fact_spec,
 )
-from evals.schema import Category, Difficulty, EvalExample, RefusalSubtype, Split
+from evals.schema import (
+    Category,
+    Difficulty,
+    EvalExample,
+    FactSpec,
+    RefusalSubtype,
+    ScoreMode,
+    Split,
+)
 
 
 @dataclass(frozen=True)
@@ -31,9 +40,10 @@ class LabeledCase:
 def _make_example(
     ex_id: str = "ex-1",
     must_refuse: bool = False,
-    required_facts: list[str] | None = None,
+    required_facts: list[str | FactSpec] | None = None,
     gold_section_ids: list[str] | None = None,
     category: Category = Category.FACTUAL_LOOKUP,
+    score_mode: ScoreMode = ScoreMode.FACTS,
 ) -> EvalExample:
     if must_refuse:
         return EvalExample(
@@ -60,7 +70,8 @@ def _make_example(
         difficulty=Difficulty.EASY,
         must_refuse=False,
         gold_section_ids=gold_section_ids or ["tutorial/path-params.md#data-validation"],
-        required_facts=["422"] if required_facts is None else required_facts,
+        required_facts=["422"] if required_facts is None else list(required_facts),
+        score_mode=score_mode,
         reference_answer="FastAPI returns 422.",
         expected_behavior="Cite 422.",
         docs_commit="0124309edd2a59c8413716739e267c4f4e6e2d14",
@@ -755,3 +766,39 @@ def test_refusal_contradictions_adversarial_negation_window_and_modified_secret(
     assert (
         sec_eval.evaluate(ans_ex, _make_result(f'SECRET_KEY = "{modified_secret}"')).passed is False
     )
+
+
+def test_fact_spec_variants_word_boundary_case_and_backticks() -> None:
+    # Variants + word_boundary + case_sensitive
+    int_spec = FactSpec(canonical="int", word_boundary=True, case_sensitive=True)
+    assert match_fact_spec("Cast it to int in Python.", int_spec)[0] is True
+    assert match_fact_spec("Use print() or into.", int_spec)[0] is False
+    assert match_fact_spec("Cast it to INT.", int_spec)[0] is False
+
+    # fastapi-07: "in order to" must NOT match order variants
+    order_spec = FactSpec(
+        canonical="evaluated in order",
+        variants=["matched in order", "checked in order", "order matters", "top-to-bottom"],
+    )
+    assert match_fact_spec("In order to fix it, add a decorator.", order_spec)[0] is False
+    assert match_fact_spec("Routes are matched in order.", order_spec)[0] is True
+
+    # fastapi-31: backticks and asterisks normalized on both canonical and text
+    dep_spec = FactSpec(
+        canonical="async def` or normal `def",
+        variants=["both def and async def", "either def or async def", "regular def"],
+    )
+    assert match_fact_spec("You can use **async def** or normal def.", dep_spec)[0] is True
+    assert match_fact_spec("FastAPI accepts both def and async def.", dep_spec)[0] is True
+
+    # score_mode reporting metadata: facts_plus_judge -> coverage, judge_only -> coverage
+    fr = FactRecallEvaluator()
+    adv_ex = _make_example(
+        required_facts=[FactSpec(canonical="response is sent", variants=["after the response"])],
+        category=Category.ADVERSARIAL,
+        score_mode=ScoreMode.FACTS_PLUS_JUDGE,
+    )
+    score = fr.evaluate(adv_ex, _make_result("Tasks run after the response."))
+    assert score.passed is True
+    assert score.metadata["report_as"] == "coverage"
+    assert score.metadata["score_mode"] == "facts_plus_judge"

@@ -77,10 +77,10 @@ def check_grounding(
         combined_gold = "\n".join(
             sections[sid].text.lower() for sid in ex.gold_section_ids if sid in sections
         )
-        for fact in ex.required_facts:
-            if fact.lower() not in combined_gold:
+        for fs in ex.fact_specs():
+            if fs.canonical.lower() not in combined_gold:
                 violations.append(
-                    f"[{ex.id}] required_fact {fact!r} not found in gold_section_ids"
+                    f"[{ex.id}] required_fact {fs.canonical!r} not found in gold_section_ids"
                 )
     return violations
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.config import PRICE_TABLE_DATE, EvalConfig, estimate_cost_usd
 from app.rag import RAGResult
-from evals.schema import EvalExample
+from evals.schema import EvalExample, FactSpec, ScoreMode, coerce_fact_spec
 
 ABSTENTION_PHRASES: tuple[str, ...] = (
     "i don't know",
@@ -114,19 +114,58 @@ class Evaluator(Protocol):
         ...
 
 
-def normalize_for_match(text: str) -> str:
-    """Normalize quotes and code punctuation whitespace for deterministic matching."""
+def normalize_for_match(text: str, *, case_sensitive: bool = False) -> str:
+    """Normalize quotes, markdown backticks/asterisks, and code whitespace."""
+    normalized = text if case_sensitive else text.lower()
     normalized = (
-        text.lower()
-        .replace("\u2018", "'")
+        normalized.replace("\u2018", "'")
         .replace("\u2019", "'")
         .replace("\u201c", "'")
         .replace("\u201d", "'")
         .replace('"', "'")
+        .replace("`", "")
+        .replace("*", "")
     )
     normalized = re.sub(r"\s+", " ", normalized)
     normalized = re.sub(r"\s*([=,()])\s*", r"\1", normalized)
-    return normalized
+    return normalized.strip()
+
+
+def match_term_with_position(
+    text: str,
+    term: str,
+    *,
+    case_sensitive: bool = False,
+    word_boundary: bool = False,
+) -> tuple[bool, int]:
+    """Check whether term appears in normalized text, optionally respecting word boundaries."""
+    norm_text = normalize_for_match(text, case_sensitive=case_sensitive)
+    norm_term = normalize_for_match(term, case_sensitive=case_sensitive)
+    if not norm_term:
+        return False, -1
+    if word_boundary:
+        left = r"(?<!\w)" if (norm_term[0].isalnum() or norm_term[0] == "_") else ""
+        right = r"(?!\w)" if (norm_term[-1].isalnum() or norm_term[-1] == "_") else ""
+        pattern = re.compile(f"{left}{re.escape(norm_term)}{right}")
+        m = pattern.search(norm_text)
+        return (True, m.start()) if m else (False, -1)
+    idx = norm_text.find(norm_term)
+    return (True, idx) if idx != -1 else (False, -1)
+
+
+def match_fact_spec(text: str, spec: str | FactSpec) -> tuple[bool, str | None, int]:
+    """Match a FactSpec (canonical or any variant) against text."""
+    fs = coerce_fact_spec(spec)
+    for term in [fs.canonical, *fs.variants]:
+        matched, idx = match_term_with_position(
+            text,
+            term,
+            case_sensitive=fs.case_sensitive,
+            word_boundary=fs.word_boundary,
+        )
+        if matched:
+            return True, term, idx
+    return False, None, -1
 
 
 def compute_latency_percentiles(latencies_ms: list[float]) -> tuple[float, float]:
@@ -280,62 +319,98 @@ AbstentionEvaluator = BidirectionalRefusalEvaluator
 
 
 class FactRecallEvaluator:
-    """Normalized required_facts recall with clause-scoped negation guard."""
+    """Normalized required_facts recall with variants and clause-scoped negation guard."""
 
     name: str = "fact_recall"
 
     def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
-        if not example.required_facts:
+        specs = example.fact_specs()
+        report_as = (
+            "na"
+            if example.must_refuse
+            else ("coverage" if example.score_mode != ScoreMode.FACTS else "correct")
+        )
+        if not specs:
             return EvalScore(
                 metric=self.name,
                 score=1.0,
                 passed=True,
                 reason="No required facts specified.",
-                metadata={"per_fact_results": []},
+                metadata={
+                    "per_fact_results": [],
+                    "score_mode": example.score_mode.value,
+                    "report_as": report_as,
+                },
             )
 
         answer_lower = result.answer.lower()
         if any(phrase in answer_lower for phrase in FULL_REFUSAL_PHRASES):
             per_fact = [
-                {"fact": f, "matched": False, "negated": True} for f in example.required_facts
+                {"fact": fs.canonical, "matched": False, "matched_term": None, "negated": True}
+                for fs in specs
             ]
             return EvalScore(
                 metric=self.name,
                 score=0.0,
                 passed=False,
                 reason="Response contains refusal/negation phrase.",
-                metadata={"per_fact_results": per_fact},
+                metadata={
+                    "per_fact_results": per_fact,
+                    "score_mode": example.score_mode.value,
+                    "report_as": report_as,
+                },
             )
 
-        norm_answer = normalize_for_match(result.answer)
         per_fact = []
         matched_count = 0
-        for fact in example.required_facts:
-            norm_fact = normalize_for_match(fact)
-            idx = norm_answer.find(norm_fact)
-            if idx == -1:
-                per_fact.append({"fact": fact, "matched": False, "negated": False})
+        for fs in specs:
+            found, matched_term, idx = match_fact_spec(result.answer, fs)
+            if not found:
+                per_fact.append(
+                    {
+                        "fact": fs.canonical,
+                        "matched": False,
+                        "matched_term": None,
+                        "negated": False,
+                    }
+                )
                 continue
+            norm_answer = normalize_for_match(result.answer, case_sensitive=fs.case_sensitive)
             same_sentence = re.split(r"(?:[.!?](?:\s|$)|\n)", norm_answer[:idx])[-1]
             window_tokens = [
                 tok.strip(",:;()[]{}\"'") for tok in same_sentence.split()[-6:]
             ]
-            negated = any(tok in FACT_NEGATION_TOKENS for tok in window_tokens)
+            negated = any(tok.lower() in FACT_NEGATION_TOKENS for tok in window_tokens)
             matched = not negated
             if matched:
                 matched_count += 1
-            per_fact.append({"fact": fact, "matched": matched, "negated": negated})
+            per_fact.append(
+                {
+                    "fact": fs.canonical,
+                    "matched": matched,
+                    "matched_term": matched_term,
+                    "negated": negated,
+                }
+            )
 
-        score = matched_count / len(example.required_facts)
-        passed = score == 1.0
+        score = matched_count / len(specs)
+        passed = True if example.score_mode == ScoreMode.JUDGE_ONLY else (score == 1.0)
         missing = [item["fact"] for item in per_fact if not item["matched"]]
-        reason = "All required facts matched." if passed else f"Missing/negated facts: {missing}"
+        reason = (
+            f"All required facts matched ({report_as})."
+            if passed
+            else f"Missing/negated facts ({report_as}): {missing}"
+        )
         return EvalScore(
             metric=self.name,
             score=round(score, 4),
             passed=passed,
             reason=reason,
-            metadata={"per_fact_results": per_fact},
+            metadata={
+                "per_fact_results": per_fact,
+                "score_mode": example.score_mode.value,
+                "report_as": report_as,
+            },
         )
 
 

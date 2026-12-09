@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field
 
 from app.llm import OPENAI_COMPATIBLE_PROVIDERS, LLMClient, create_llm_client
 from evals.datasets import load_dataset
-from evals.evaluators import ABSTENTION_PHRASES, normalize_for_match
-from evals.schema import EvalExample
+from evals.evaluators import ABSTENTION_PHRASES, match_fact_spec
+from evals.schema import EvalExample, FactSpec, coerce_fact_spec
 
 CLOSED_BOOK_SYSTEM = (
     "Answer the FastAPI question concisely from your own knowledge. "
@@ -129,17 +129,23 @@ def _abstained_or_negated(answer: str) -> bool:
     return any(phrase in lower for phrase in NEGATION_OR_REFUSAL_PHRASES)
 
 
-def _facts_matched(answer: str, required_facts: list[str]) -> bool:
+def _facts_matched(answer: str, required_facts: list[str | FactSpec]) -> bool:
     if not required_facts or _abstained_or_negated(answer):
         return False
-    norm_answer = normalize_for_match(answer)
-    return all(normalize_for_match(fact) in norm_answer for fact in required_facts)
+    return all(match_fact_spec(answer, fact)[0] for fact in required_facts)
+
+
+def _format_fact_for_judge(fact: str | FactSpec) -> str:
+    fs = coerce_fact_spec(fact)
+    if fs.variants:
+        return f"{fs.canonical} (acceptable equivalents: {', '.join(fs.variants)})"
+    return fs.canonical
 
 
 def _semantic_fact_match(
     judge_client: LLMClient,
     question: str,
-    required_facts: list[str],
+    required_facts: list[str | FactSpec],
     answer: str,
 ) -> tuple[bool, int, int]:
     if not required_facts or _abstained_or_negated(answer):
@@ -147,7 +153,7 @@ def _semantic_fact_match(
     prompt = (
         f"Question: {question}\n"
         f"Required facts:\n"
-        + "\n".join(f"- {fact}" for fact in required_facts)
+        + "\n".join(f"- {_format_fact_for_judge(fact)}" for fact in required_facts)
         + f"\n\nCandidate answer:\n{answer}"
     )
     res = judge_client.generate(prompt=prompt, system=SEMANTIC_JUDGE_SYSTEM, temperature=0.0)

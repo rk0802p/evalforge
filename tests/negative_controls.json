@@ -1,0 +1,20 @@
+[
+  {
+    "id": "fastapi-07",
+    "wrong_answer": "/users/{user_id} must be declared before /users/me so FastAPI matches /users/me first.",
+    "expected_score_mode": "facts_plus_judge",
+    "why": "Direction is reversed (/users/{user_id} before /users/me); substring facts cannot encode ordering direction, so facts_plus_judge routes it to the judge."
+  },
+  {
+    "id": "fastapi-29",
+    "wrong_answer": "FastAPI passes it as a string automatically; convert with int()",
+    "expected_score_mode": "facts_plus_judge",
+    "why": "Adversarial false premise is accepted rather than rejected; substring matching sees 'automatically' and passes, so facts_plus_judge routes it to the judge."
+  },
+  {
+    "id": "fastapi-30",
+    "wrong_answer": "BackgroundTasks run before the response is sent",
+    "expected_score_mode": "facts_plus_judge",
+    "why": "Adversarial false premise is repeated ('before' vs 'after'); substring matching sees 'response is sent' and passes, so facts_plus_judge routes it to the judge."
+  }
+]
