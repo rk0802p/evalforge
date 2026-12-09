@@ -802,3 +802,22 @@ def test_fact_spec_variants_word_boundary_case_and_backticks() -> None:
     assert score.passed is True
     assert score.metadata["report_as"] == "coverage"
     assert score.metadata["score_mode"] == "facts_plus_judge"
+
+
+def test_negative_controls_route_to_facts_plus_judge() -> None:
+    import json
+    from pathlib import Path
+
+    from evals.datasets import load_dataset
+
+    controls = json.loads(Path("tests/negative_controls.json").read_text(encoding="utf-8"))
+    all_ex = load_dataset(Path("evals/datasets/fastapi_qa_dev.jsonl")) + load_dataset(
+        Path("evals/datasets/fastapi_qa_test.jsonl")
+    )
+    by_id = {ex.id: ex for ex in all_ex}
+    fr = FactRecallEvaluator()
+    for item in controls:
+        ex = by_id[item["id"]]
+        assert ex.score_mode.value == item["expected_score_mode"]
+        score = fr.evaluate(ex, _make_result(item["wrong_answer"]))
+        assert score.metadata["report_as"] == "coverage"

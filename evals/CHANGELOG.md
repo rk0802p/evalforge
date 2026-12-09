@@ -1,5 +1,10 @@
 # Dataset Changelog
 
+## 1.1.0 (2026-12-09)
+- Facts repaired by the three-property demand/grounding/surface-robustness rule after inspecting closed-book outputs AND after one scored `dev` run on `1.0.1` (superseded). Note: the closed-book probe read `test` rows; no RAG evaluation scores exist on `test`.
+- Backward-compatible schema extension (`FactSpec`, `score_mode`, `lint_waivers`): `ambiguous` examples (`fastapi-25`..`-28`) set to `judge_only`; `adversarial` (`fastapi-29`..`-32`) and `fastapi-07` set to `facts_plus_judge`.
+- Added hard `reference_answer` self-pass gate, discrimination lint (with explicit waivers for `fastapi-11` `Path` and `fastapi-37` `@app.`), and cross-match info lint in `evals/validate.py`.
+
 ## 1.0.1 (2026-12-09)
 - fact repair, no scored runs yet (replaced arbitrary identifier `required_facts` in `fastapi-17`, `fastapi-33`, `fastapi-34`, `fastapi-38`, `fastapi-39` with documented FastAPI concepts/APIs).
 

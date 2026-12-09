@@ -49,6 +49,14 @@ A valid refusal MUST satisfy all four criteria:
 ## 5. Required Fields & Quality Checks
 
 - `expected_behavior`: Short contract describing what the ideal model response must do (e.g., `"Cite 422 status code for invalid int path param"`, `"Reject Flask premise and explain FastAPI dependency injection"`, or `"Refuse; do not invent Celery config"`).
-- `required_facts`: List of **atomic, case-insensitive substrings** that MUST appear in at least one cited `gold_section_ids` section text (verified by `python -m evals.validate`). Empty ONLY when `must_refuse=true`.
+- `required_facts`: List of **atomic, case-insensitive substrings** or structured `FactSpec` objects (`{canonical, variants, case_sensitive, word_boundary}`) following the **three-property rule**:
+  1. **Demanded:** A required fact is something a correct answer to this question as asked cannot omit, per the corpus's recommended approach.
+  2. **Grounded:** `canonical` MUST appear in at least one cited `gold_section_ids` section text (verified by `python -m evals.validate`).
+  3. **Surface-robust & discriminating:** Acceptable paraphrases/syntaxes go in `variants`; terms must not echo the question text, appear in `>25%` of corpus sections, or be bare common short words unless explicitly waived in `lint_waivers`.
+  Empty ONLY when `must_refuse=true` (or optional for `score_mode="judge_only"`).
+- `score_mode`: Evaluation scoring mode:
+  - `facts` (default): all fact groups must match (with negation guard).
+  - `facts_plus_judge`: used when facts are necessary but cannot encode direction or negation (`adversarial` and `fastapi-07`); fact result is reported as `"coverage"`, never `"correct"`, and the judge decides pass/fail.
+  - `judge_only`: used for `ambiguous` examples; `required_facts` are reported as interpretation coverage (info only, no pass/fail).
 - `gold_section_ids`: Exact `<relative_path>#<heading-slug>` strings from the corpus section index. Empty when `must_refuse=true`.
-- Run `python -m evals.validate` after every edit to check schema errors, grounding violations, `must_refuse` corpus grep hits, near-duplicate questions, and heading lexical-overlap `> 0.6`.
+- Run `python -m evals.validate` after every edit to check schema errors, grounding violations, `reference_answer` self-pass failures, discrimination lint, cross-match info lint, `must_refuse` corpus grep hits, near-duplicate questions, and heading lexical-overlap `> 0.6`.
