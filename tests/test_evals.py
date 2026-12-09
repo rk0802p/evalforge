@@ -790,6 +790,10 @@ def test_quote_in_contexts_normalization_and_ellipsis_guardrails() -> None:
         "dependencies is declared multiple times... only once per request",
         contexts,
     )
+    assert quote_in_contexts(
+        "if one of your dependencies is declared multiple times, fastapi will know",
+        contexts,
+    )
 
     # Negative: hallucinated, out-of-order ellipsis, cross-chunk split, trivial short fragments
     assert not quote_in_contexts("FastAPI uses Redis by default.", contexts)

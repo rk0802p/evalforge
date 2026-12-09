@@ -128,7 +128,7 @@ def _normalize_quote_text(text: str) -> str:
         .replace("\u201d", "'")
         .replace('"', "'")
     )
-    return re.sub(r"\s+", " ", cleaned).strip()
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
 
 
 def quote_in_contexts(
