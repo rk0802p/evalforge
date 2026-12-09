@@ -84,6 +84,8 @@ class ExampleProbeResult(BaseModel):
 class ClosedBookReport(BaseModel):
     """Aggregate closed-book probe summary."""
 
+    dataset_version: str = "1.1.0"
+    prompt_hash: str = ""
     provider: str = "openai"
     model: str
     base_url: str = ""
@@ -395,7 +397,11 @@ def run_closed_book_probe(
     sem_leak_count = sum(1 for r in answerable if r.semantic_parametric_leak)
     confident_count = sum(1 for r in unanswerable if r.closed_book_confident_answer)
 
+    ds_ver = examples[0].dataset_version if examples else "1.1.0"
+    prompt_hash = hashlib.sha256(CLOSED_BOOK_SYSTEM.encode("utf-8")).hexdigest()[:12]
     report = ClosedBookReport(
+        dataset_version=ds_ver,
+        prompt_hash=prompt_hash,
         provider=provider,
         model=model_name,
         base_url=base_url,

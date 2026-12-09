@@ -50,6 +50,8 @@ class ExampleRunResult(BaseModel):
 class ExperimentReport(BaseModel):
     """Full reproducible experiment artifact saved to /experiments."""
 
+    dataset_version: str = "1.1.0"
+    prompt_hash: str = ""
     config_hash: str
     run_hash: str
     config: EvalConfig
@@ -202,9 +204,15 @@ def run_evaluation(
     summary["total_input_tokens"] = float(total_in)
     summary["total_output_tokens"] = float(total_out)
     summary["total_cost_usd"] = estimate_cost_usd(config.model, total_in, total_out)
+    import hashlib
+
     now = datetime.now(UTC)
     run_hash = config.run_hash(prompt_bytes, dataset_bytes)
+    ds_ver = examples[0].dataset_version if examples else "1.1.0"
+    prompt_hash = hashlib.sha256(prompt_bytes).hexdigest()[:12] if prompt_bytes else ""
     report = ExperimentReport(
+        dataset_version=ds_ver,
+        prompt_hash=prompt_hash,
         config_hash=config.config_hash,
         run_hash=run_hash,
         config=config,

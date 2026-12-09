@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
+import random
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,39 @@ async def _score_ragas_one(
     return round(float(val), 4)
 
 
+def _bootstrap_spearman(
+    x: list[float],
+    y: list[float],
+    *,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> tuple[float, float, float, float]:
+    """Return (rho, pvalue, ci_low, ci_high) via bootstrap resampling."""
+    if len(x) < 2:
+        return 0.0, 1.0, 0.0, 0.0
+    res = spearmanr(x, y)
+    rho = float(res.statistic) if res.statistic == res.statistic else 0.0
+    pval = float(res.pvalue) if res.pvalue == res.pvalue else 1.0
+    rng = random.Random(seed)
+    n = len(x)
+    rhos: list[float] = []
+    for _ in range(n_boot):
+        idxs = [rng.randrange(n) for _ in range(n)]
+        sx = [x[i] for i in idxs]
+        sy = [y[i] for i in idxs]
+        if len(set(sx)) < 2 or len(set(sy)) < 2:
+            continue
+        r = spearmanr(sx, sy).statistic
+        if r == r:
+            rhos.append(float(r))
+    if not rhos:
+        return round(rho, 4), round(pval, 4), round(rho, 4), round(rho, 4)
+    rhos.sort()
+    lo = rhos[int(0.025 * (len(rhos) - 1))]
+    hi = rhos[int(0.975 * (len(rhos) - 1))]
+    return round(rho, 4), round(pval, 4), round(lo, 4), round(hi, 4)
+
+
 def run_crosscheck(
     report_path: Path = DEFAULT_REPORT,
     *,
@@ -62,6 +97,15 @@ def run_crosscheck(
     """Run from-scratch faithfulness and Ragas==0.4.4 with the same judge model."""
     load_dotenv_if_present()
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    cfg = report.get("config", {})
+    prompt_ver = cfg.get("prompt_version", "v3")
+    prompt_path = Path("app/prompts") / f"{prompt_ver}.txt"
+    prompt_hash = (
+        hashlib.sha256(prompt_path.read_bytes()).hexdigest()[:12]
+        if prompt_path.exists()
+        else ""
+    )
+    dataset_version = report.get("dataset_version", "1.1.0")
     judge_client = create_llm_client(judge_provider, judge_model)
 
     base_url, key_env = OPENAI_COMPATIBLE_PROVIDERS[judge_provider]
@@ -87,9 +131,11 @@ def run_crosscheck(
                 continue
 
             c_key = f"{eid}::{judge_model}"
-            cached = cache.get(c_key)
-            if isinstance(cached, dict) and "ours" in cached and "ragas" in cached:
-                rows.append(cached)
+            v2_key = f"{eid}::{judge_model}::ours_v2"
+            cached_ragas = cache.get(c_key, {}).get("ragas")
+            cached_v2 = cache.get(v2_key)
+            if isinstance(cached_v2, dict) and cached_ragas is not None:
+                rows.append(cached_v2)
                 continue
 
             ours_res: FaithfulnessResult = score_faithfulness(
@@ -100,52 +146,71 @@ def run_crosscheck(
                 refused=bool(item.get("refused", False)),
                 example_id=eid,
             )
-            ragas_score = await _score_ragas_one(
-                ragas_metric,
-                item["query"],
-                item["answer"],
-                item["retrieved_contexts"],
-            )
+            if cached_ragas is not None:
+                ragas_score = float(cached_ragas)
+            else:
+                ragas_score = await _score_ragas_one(
+                    ragas_metric,
+                    item["query"],
+                    item["answer"],
+                    item["retrieved_contexts"],
+                )
             entry = {
                 "example_id": eid,
-                "status": "scored",
+                "status": ours_res.status,
+                "error_reason": ours_res.error_reason,
                 "query": item["query"],
                 "answer": item["answer"],
                 "ours": ours_res.score,
                 "ragas": ragas_score,
-                "abs_diff": round(abs((ours_res.score or 0.0) - ragas_score), 4),
+                "abs_diff": (
+                    round(abs(ours_res.score - ragas_score), 4)
+                    if ours_res.score is not None
+                    else None
+                ),
                 "claim_count": ours_res.claim_count,
                 "supported_count": ours_res.supported_count,
+                "claimed_supported_count": ours_res.claimed_supported_count,
                 "downgraded_count": ours_res.downgraded_count,
                 "claims": [c.model_dump() for c in ours_res.claims],
             }
-            cache[c_key] = entry
+            cache[v2_key] = entry
             _save_cache(cache_path, cache)
             rows.append(entry)
 
     asyncio.run(_eval_all())
 
-    scored = [r for r in rows if r["status"] == "scored"]
+    scored = [r for r in rows if r["status"] == "scored" and int(r["claim_count"]) >= 1]
+    error_rows = [r for r in rows if r["status"] == "error"]
     ours_vals = [float(r["ours"]) for r in scored]
     ragas_vals = [float(r["ragas"]) for r in scored]
-    corr_res = spearmanr(ours_vals, ragas_vals) if len(scored) >= 2 else None
-    rho = round(float(corr_res.statistic), 4) if corr_res is not None else 0.0
-    pval = round(float(corr_res.pvalue), 4) if corr_res is not None else 1.0
+    rho, pval, rho_lo, rho_hi = _bootstrap_spearman(ours_vals, ragas_vals)
 
-    top5 = sorted(scored, key=lambda r: (-float(r["abs_diff"]), r["example_id"]))[:5]
+    total_claimed_sup = sum(int(r.get("claimed_supported_count", 0)) for r in scored)
+    total_down = sum(int(r.get("downgraded_count", 0)) for r in scored)
+    unverif_rate = round(total_down / total_claimed_sup, 4) if total_claimed_sup else 0.0
+
+    top5 = sorted(scored, key=lambda r: (-float(r["abs_diff"] or 0.0), r["example_id"]))[:5]
     summary = {
+        "dataset_version": dataset_version,
+        "prompt_version": prompt_ver,
+        "prompt_hash": prompt_hash,
         "judge_provider": judge_provider,
         "judge_model": judge_model,
         "ragas_version": "0.4.4",
         "n_scored": len(scored),
         "n_refusal_na": na_count,
+        "decomp_error_count": len(error_rows),
         "ours_mean": round(sum(ours_vals) / len(ours_vals), 4) if scored else 0.0,
         "ragas_mean": round(sum(ragas_vals) / len(ragas_vals), 4) if scored else 0.0,
         "mean_claim_count": (
             round(sum(int(r["claim_count"]) for r in scored) / len(scored), 2) if scored else 0.0
         ),
-        "total_downgraded_claims": sum(int(r["downgraded_count"]) for r in scored),
+        "total_claimed_supported_claims": total_claimed_sup,
+        "total_downgraded_claims": total_down,
+        "unverifiable_quote_rate": unverif_rate,
         "spearman_rho": rho,
+        "spearman_ci_95": [rho_lo, rho_hi],
         "spearman_pvalue": pval,
         "top5_disagreements": top5,
         "results": rows,
@@ -170,11 +235,26 @@ def main() -> int:
         max_examples=args.max_examples,
     )
     print(
-        f"Scored={res['n_scored']} (N/A refusals={res['n_refusal_na']}) | "
+        f"Dataset={res['dataset_version']} "
+        f"Prompt={res['prompt_version']}({res['prompt_hash']}) | "
+        f"Scored={res['n_scored']} (Refusal N/A={res['n_refusal_na']}, "
+        f"Errors={res['decomp_error_count']}) | "
         f"Ours={res['ours_mean']:.4f} | Ragas={res['ragas_mean']:.4f} | "
-        f"Mean claims={res['mean_claim_count']} | Downgraded={res['total_downgraded_claims']} | "
-        f"Spearman rho={res['spearman_rho']} (p={res['spearman_pvalue']})"
+        f"Mean claims={res['mean_claim_count']} | "
+        f"Unverifiable quote rate={res['total_downgraded_claims']}/"
+        f"{res['total_claimed_supported_claims']} ({res['unverifiable_quote_rate']:.1%}) | "
+        f"Spearman rho={res['spearman_rho']} 95% CI={res['spearman_ci_95']} "
+        f"(p={res['spearman_pvalue']})"
     )
+    print("\nPer-row table (all non-refusal):")
+    for r in res["results"]:
+        if r["status"] == "na":
+            continue
+        print(
+            f"  {r['example_id']}: status={r['status']} claims={r['claim_count']} "
+            f"ours={r['ours']} ragas={r['ragas']} down={r['downgraded_count']}"
+        )
+    print("\nTop 5 disagreements:")
     for item in res["top5_disagreements"]:
         print(
             f"- {item['example_id']}: ours={item['ours']} ragas={item['ragas']} "

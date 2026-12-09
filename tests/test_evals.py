@@ -634,3 +634,22 @@ def test_faithfulness_refusal_na_and_quote_downgrade() -> None:
     assert scored.supported_count == 1
     assert scored.downgraded_count == 1
     assert scored.score == 0.5
+
+    class EmptyDecompJudge:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            self.calls += 1
+            return LLMResponse(content='{"claims": []}', model="fake", provider="fake")
+
+    empty_j = EmptyDecompJudge()
+    err_res = score_faithfulness(empty_j, "Q?", "Some answer.", ["ctx"], example_id="e1")
+    assert empty_j.calls == 2  # retried once
+    assert err_res.status == "error"
+    assert err_res.score is None

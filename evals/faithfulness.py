@@ -22,10 +22,10 @@ CLAIM_VERIFY_SYSTEM = (
     "- 'supported': directly stated in the contexts\n"
     "- 'contradicted': directly contradicted by the contexts\n"
     "- 'unsupported': not stated or cannot be verified from the contexts\n"
-    "For every 'supported' claim, copy a verbatim evidence_quote substring directly from "
-    "the contexts. Respond with valid JSON only: "
+    "For every 'supported' claim, copy a verbatim evidence_quote substring (<= 25 words) "
+    "directly from the contexts. Respond with valid JSON only: "
     '{"verdicts": [{"claim": "<claim>", "verdict": "supported|unsupported|contradicted", '
-    '"evidence_quote": "<verbatim quote from contexts>"}]}'
+    '"evidence_quote": "<verbatim quote <= 25 words>"}]}'
 )
 
 
@@ -43,12 +43,14 @@ class FaithfulnessResult(BaseModel):
     """Per-example faithfulness score and claim-level breakdown."""
 
     example_id: str = ""
-    status: Literal["scored", "na"] = "scored"
+    status: Literal["scored", "na", "error"] = "scored"
     score: float | None = None
     claim_count: int = 0
     supported_count: int = 0
+    claimed_supported_count: int = 0
     downgraded_count: int = 0
     claims: list[ClaimVerdict] = Field(default_factory=list)
+    error_reason: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -85,28 +87,30 @@ def score_faithfulness(
     if refused or not answer.strip():
         return FaithfulnessResult(example_id=example_id, status="na", score=None)
 
-    decomp_res = judge_client.generate(
-        prompt=f"Question: {query}\n\nAnswer:\n{answer}",
-        system=CLAIM_DECOMPOSE_SYSTEM,
-        temperature=0.0,
-    )
-    in_tok = decomp_res.input_tokens
-    out_tok = decomp_res.output_tokens
-    decomp_json = _extract_json(decomp_res.content)
-    raw_claims = decomp_json.get("claims", [])
-    claims = (
-        [str(c).strip() for c in raw_claims if str(c).strip()]
-        if isinstance(raw_claims, list)
-        else []
-    )
+    in_tok = 0
+    out_tok = 0
+    claims: list[str] = []
+    for _attempt in range(2):
+        decomp_res = judge_client.generate(
+            prompt=f"Question: {query}\n\nAnswer:\n{answer}",
+            system=CLAIM_DECOMPOSE_SYSTEM,
+            temperature=0.0,
+        )
+        in_tok += decomp_res.input_tokens
+        out_tok += decomp_res.output_tokens
+        decomp_json = _extract_json(decomp_res.content)
+        raw_claims = decomp_json.get("claims", [])
+        if isinstance(raw_claims, list):
+            claims = [str(c).strip() for c in raw_claims if str(c).strip()]
+        if claims:
+            break
 
     if not claims:
         return FaithfulnessResult(
             example_id=example_id,
-            status="scored",
-            score=1.0,
-            claim_count=0,
-            supported_count=0,
+            status="error",
+            score=None,
+            error_reason="Empty or invalid claim decomposition after retry.",
             input_tokens=in_tok,
             output_tokens=out_tok,
         )
@@ -159,15 +163,26 @@ def score_faithfulness(
             )
 
     total = len(claim_verdicts)
+    if total == 0:
+        return FaithfulnessResult(
+            example_id=example_id,
+            status="error",
+            score=None,
+            error_reason="Empty or invalid claim verification output.",
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+        )
     supported = sum(1 for cv in claim_verdicts if cv.verdict == "supported")
+    claimed_supported = sum(1 for cv in claim_verdicts if cv.claimed_verdict == "supported")
     downgraded_cnt = sum(1 for cv in claim_verdicts if cv.downgraded)
-    score = round(supported / total, 4) if total > 0 else 0.0
+    score = round(supported / total, 4)
     return FaithfulnessResult(
         example_id=example_id,
         status="scored",
         score=score,
         claim_count=total,
         supported_count=supported,
+        claimed_supported_count=claimed_supported,
         downgraded_count=downgraded_cnt,
         claims=claim_verdicts,
         input_tokens=in_tok,
