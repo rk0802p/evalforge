@@ -102,12 +102,147 @@ def load_corpus_sections(docs_dir: Path = DEFAULT_DOCS_DIR) -> dict[str, CorpusS
     return index
 
 
+FENCE_OPEN_RE = re.compile(r"^\s*(?P<fence>`{3,}|~{3,})")
+
+
+def _split_section_into_blocks(text: str) -> list[str]:
+    """Split markdown section text into atomic blocks without ever splitting a code fence."""
+    blocks: list[str] = []
+    prose_lines: list[str] = []
+    fence_lines: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
+
+    for line in text.splitlines():
+        if fence_char is None:
+            m = FENCE_OPEN_RE.match(line)
+            if m:
+                if prose_lines:
+                    para = "\n".join(prose_lines).strip()
+                    if para:
+                        blocks.append(para)
+                    prose_lines = []
+                fence_char = m.group("fence")[0]
+                fence_len = len(m.group("fence"))
+                fence_lines = [line]
+            elif not line.strip():
+                if prose_lines:
+                    para = "\n".join(prose_lines).strip()
+                    if para:
+                        blocks.append(para)
+                    prose_lines = []
+            else:
+                prose_lines.append(line)
+        else:
+            fence_lines.append(line)
+            stripped = line.strip()
+            if (
+                len(stripped) >= fence_len
+                and set(stripped) == {fence_char}
+            ):
+                blocks.append("\n".join(fence_lines))
+                fence_lines = []
+                fence_char = None
+                fence_len = 0
+
+    if fence_lines:
+        blocks.append("\n".join(fence_lines))
+    if prose_lines:
+        para = "\n".join(prose_lines).strip()
+        if para:
+            blocks.append(para)
+    return blocks
+
+
+def _split_oversized_prose(block: str, max_chars: int) -> list[str]:
+    """Split a non-fenced prose block at whitespace boundaries if > max_chars."""
+    if len(block) <= max_chars or FENCE_OPEN_RE.match(block):
+        return [block]
+    parts: list[str] = []
+    words = block.split()
+    current: list[str] = []
+    cur_len = 0
+    for word in words:
+        added = len(word) + (1 if current else 0)
+        if current and cur_len + added > max_chars:
+            parts.append(" ".join(current))
+            current = [word]
+            cur_len = len(word)
+        else:
+            current.append(word)
+            cur_len += added
+    if current:
+        parts.append(" ".join(current))
+    return parts
+
+
+def chunk_corpus_semantic(
+    docs_dir: Path = DEFAULT_DOCS_DIR,
+    chunk_size: int = 800,
+) -> list[DocumentChunk]:
+    """Chunk corpus documents respecting both markdown headings and fenced code blocks."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    if not docs_dir.exists():
+        raise FileNotFoundError(f"Corpus directory not found: {docs_dir}")
+
+    chunks: list[DocumentChunk] = []
+    for md_path in sorted(docs_dir.rglob("*.md")):
+        rel_path = md_path.relative_to(docs_dir).as_posix()
+        raw = md_path.read_text(encoding="utf-8")
+        sections = parse_markdown_sections(raw, rel_path)
+        chunk_idx = 0
+
+        for sec in sections:
+            if not sec.text.strip():
+                continue
+            atomic_blocks: list[str] = []
+            for blk in _split_section_into_blocks(sec.text):
+                atomic_blocks.extend(_split_oversized_prose(blk, chunk_size))
+
+            current_blocks: list[str] = []
+            current_len = 0
+            for blk in atomic_blocks:
+                sep = 2 if current_blocks else 0
+                if current_blocks and current_len + sep + len(blk) > chunk_size:
+                    chunks.append(
+                        DocumentChunk(
+                            chunk_id=f"{rel_path}::sem_{chunk_idx}",
+                            text="\n\n".join(current_blocks),
+                            source=rel_path,
+                            section_ids=[sec.section_id],
+                        )
+                    )
+                    chunk_idx += 1
+                    current_blocks = [blk]
+                    current_len = len(blk)
+                else:
+                    current_blocks.append(blk)
+                    current_len += sep + len(blk)
+            if current_blocks:
+                chunks.append(
+                    DocumentChunk(
+                        chunk_id=f"{rel_path}::sem_{chunk_idx}",
+                        text="\n\n".join(current_blocks),
+                        source=rel_path,
+                        section_ids=[sec.section_id],
+                    )
+                )
+                chunk_idx += 1
+    return chunks
+
+
 def chunk_corpus(
     docs_dir: Path = DEFAULT_DOCS_DIR,
     chunk_size: int = 400,
     chunk_overlap: int = 50,
+    strategy: str = "fixed",
 ) -> list[DocumentChunk]:
     """Chunk all corpus documents while preserving section_id provenance."""
+    if strategy == "semantic":
+        return chunk_corpus_semantic(docs_dir=docs_dir, chunk_size=chunk_size)
+    if strategy != "fixed":
+        raise ValueError(f"Unknown chunking strategy: {strategy!r}")
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
     if chunk_overlap < 0 or chunk_overlap >= chunk_size:

@@ -32,6 +32,9 @@ class EvalConfig(BaseModel):
     retriever_k: int = Field(default=3, ge=1, le=50)
     chunk_size: int = Field(default=400, ge=50, le=8000)
     chunk_overlap: int = Field(default=50, ge=0)
+    chunking_strategy: Literal["fixed", "semantic"] = "fixed"
+    embedding_provider: str = "hash"
+    embedding_model: str = "hash-256"
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     seed: int = Field(default=42)
     docs_commit: str = Field(

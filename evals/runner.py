@@ -13,7 +13,7 @@ from app.config import EvalConfig, estimate_cost_usd, load_config
 from app.corpus import DEFAULT_DOCS_DIR, chunk_corpus
 from app.llm import create_llm_client
 from app.rag import DEFAULT_PROMPTS_DIR, RAGPipeline
-from app.vector_store import FAISSVectorStore
+from app.vector_store import FAISSVectorStore, create_embedder
 from evals.datasets import load_dataset
 from evals.evaluators import (
     BidirectionalRefusalEvaluator,
@@ -244,9 +244,14 @@ def main() -> None:
         docs_dir=args.docs_dir,
         chunk_size=config.chunk_size,
         chunk_overlap=config.chunk_overlap,
+        strategy=config.chunking_strategy,
     )
 
-    store = FAISSVectorStore()
+    embedder = create_embedder(
+        provider=config.embedding_provider,
+        model=config.embedding_model,
+    )
+    store = FAISSVectorStore(embedder=embedder)
     store.add(chunks)
     llm_client = create_llm_client(
         config.provider,

@@ -9,6 +9,7 @@ dist/
 build/
 *.egg-info/
 .env
+.cache/
 experiments/*.json
 !experiments/.gitkeep
 evals/probes/.cache_*.json
