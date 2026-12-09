@@ -549,3 +549,38 @@ def test_semantic_judge_downgrades_missing_quote_and_judge_audit_kappa() -> None
     )
     assert summary["judge_vs_human"]["agree"] == 2
     assert summary["matcher_vs_human"]["agree"] == 1
+
+
+def test_retrieval_metrics_section_dedupe_and_bootstrap_ci() -> None:
+    from app.vector_store import DocumentChunk, RetrievedChunk
+    from evals.retrieval_eval import (
+        bootstrap_ci,
+        compute_retrieval_metrics_for_example,
+        ranked_unique_section_ids,
+    )
+
+    hits = [
+        RetrievedChunk(
+            chunk=DocumentChunk(chunk_id="c1", text="t1", source="a.md", section_ids=["s1"]),
+            score=0.9,
+        ),
+        RetrievedChunk(
+            chunk=DocumentChunk(chunk_id="c2", text="t2", source="a.md", section_ids=["s1"]),
+            score=0.85,
+        ),
+        RetrievedChunk(
+            chunk=DocumentChunk(chunk_id="c3", text="t3", source="b.md", section_ids=["s2"]),
+            score=0.8,
+        ),
+    ]
+    ranked = ranked_unique_section_ids(hits)
+    assert ranked == ["s1", "s2"]
+    m = compute_retrieval_metrics_for_example(ranked, ["s2"], k=3)
+    assert m["recall"] == 1.0
+    assert m["all_gold_hit"] == 1.0
+    assert m["mrr"] == 0.5
+    assert 0.0 < m["ndcg"] < 1.0
+
+    ci = bootstrap_ci([1.0, 0.5, 0.0, 1.0])
+    assert ci.ci_low <= ci.mean <= ci.ci_high
+    assert ci.n == 4
