@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -32,6 +33,7 @@ class RetrievalReport(BaseModel):
 
     dataset_version: str = "1.1.0"
     prompt_version: str = "v3"
+    prompt_hash: str = ""
     split: str = "dev"
     embedding_provider: str
     embedding_model: str
@@ -41,6 +43,10 @@ class RetrievalReport(BaseModel):
     answerable_count: int
     must_refuse_count: int
     metrics: dict[str, BootstrapCI] = Field(default_factory=dict)
+    per_example_recall5: dict[str, float] = Field(default_factory=dict)
+    per_example_recall_budget: dict[str, float] = Field(default_factory=dict)
+    per_example_mrr5: dict[str, float] = Field(default_factory=dict)
+    per_example_ndcg5: dict[str, float] = Field(default_factory=dict)
     by_category: dict[str, dict[str, Any]] = Field(default_factory=dict)
     top1_similarity_answerable: dict[str, float] = Field(default_factory=dict)
     top1_similarity_must_refuse: dict[str, float] = Field(default_factory=dict)
@@ -172,6 +178,11 @@ def evaluate_retrieval(
     per_metric: dict[str, list[float]] = {}
     multi_synth_hits: dict[int, list[float]] = {k: [] for k in ks}
     cat_metrics: dict[str, dict[str, list[float]]] = {}
+    cat_gold_counts: dict[str, tuple[int, int]] = {}
+    per_ex_r5: dict[str, float] = {}
+    per_ex_budget: dict[str, float] = {}
+    per_ex_mrr5: dict[str, float] = {}
+    per_ex_ndcg5: dict[str, float] = {}
     sim_answerable: list[float] = []
     sim_refuse: list[float] = []
 
@@ -185,12 +196,34 @@ def evaluate_retrieval(
         ranked_sids = ranked_unique_section_ids(hits)
         cat = ex.category.value
         cat_bucket = cat_metrics.setdefault(cat, {})
+        gold_set = set(ex.gold_section_ids)
+
+        # Fixed 3000-char context budget recall
+        budget_sids: set[str] = set()
+        used_chars = 0
+        for h in hits:
+            tlen = len(h.chunk.text)
+            if used_chars > 0 and used_chars + tlen > 3000:
+                continue
+            used_chars += tlen
+            budget_sids.update(h.chunk.section_ids)
+        budget_recall = len(budget_sids & gold_set) / len(gold_set) if gold_set else 0.0
+        per_metric.setdefault("recall@3000chars", []).append(budget_recall)
+        per_ex_budget[ex.id] = budget_recall
+
         for k in ks:
             m = compute_retrieval_metrics_for_example(ranked_sids, ex.gold_section_ids, k)
             for name, val in m.items():
                 key = f"{name}@{k}"
                 per_metric.setdefault(key, []).append(val)
                 cat_bucket.setdefault(key, []).append(val)
+            if k == 5:
+                per_ex_r5[ex.id] = m["recall"]
+                per_ex_mrr5[ex.id] = m["mrr"]
+                per_ex_ndcg5[ex.id] = m["ndcg"]
+                prev_found, prev_total = cat_gold_counts.get(cat, (0, 0))
+                hits_5 = len(set(ranked_sids[:5]) & gold_set)
+                cat_gold_counts[cat] = (prev_found + hits_5, prev_total + len(gold_set))
             if cat in {"multi_hop", "synthesis_long_context"}:
                 multi_synth_hits[k].append(m["all_gold_hit"])
 
@@ -202,8 +235,11 @@ def evaluate_retrieval(
     by_category: dict[str, dict[str, Any]] = {}
     for cat, buckets in sorted(cat_metrics.items()):
         n_cat = len(buckets.get("recall@5", []))
+        found_cnt, total_cnt = cat_gold_counts.get(cat, (0, 0))
         by_category[cat] = {
             "count": n_cat,
+            "gold_sections_found@5": found_cnt,
+            "gold_sections_total": total_cnt,
             "recall@1": round(sum(buckets["recall@1"]) / n_cat, 4) if n_cat else 0.0,
             "recall@3": round(sum(buckets["recall@3"]) / n_cat, 4) if n_cat else 0.0,
             "recall@5": round(sum(buckets["recall@5"]) / n_cat, 4) if n_cat else 0.0,
@@ -212,9 +248,16 @@ def evaluate_retrieval(
             "ndcg@5": round(sum(buckets["ndcg@5"]) / n_cat, 4) if n_cat else 0.0,
         }
 
+    prompt_path = Path("app/prompts") / f"{prompt_version}.txt"
+    prompt_hash = (
+        hashlib.sha256(prompt_path.read_bytes()).hexdigest()[:12]
+        if prompt_path.exists()
+        else ""
+    )
     return RetrievalReport(
         dataset_version=dataset_version,
         prompt_version=prompt_version,
+        prompt_hash=prompt_hash,
         split="dev",
         embedding_provider=embedding_provider,
         embedding_model=embedding_model,
@@ -224,6 +267,10 @@ def evaluate_retrieval(
         answerable_count=len(sim_answerable),
         must_refuse_count=len(sim_refuse),
         metrics=metrics_ci,
+        per_example_recall5=per_ex_r5,
+        per_example_recall_budget=per_ex_budget,
+        per_example_mrr5=per_ex_mrr5,
+        per_example_ndcg5=per_ex_ndcg5,
         by_category=by_category,
         top1_similarity_answerable=_distribution_stats(sim_answerable),
         top1_similarity_must_refuse=_distribution_stats(sim_refuse),
@@ -240,10 +287,11 @@ def main() -> int:
     grid = [
         ("hash", "hash-256", "fixed", 400),
         ("hash", "hash-256", "semantic", 800),
-        ("gemini", "models/gemini-embedding-001", "fixed", 400),
+        ("gemini", "models/gemini-embedding-2", "fixed", 400),
         ("gemini", "models/gemini-embedding-2", "semantic", 800),
     ]
     reports: list[dict[str, Any]] = []
+    report_objs: dict[str, RetrievalReport] = {}
     for emb_prov, emb_model, strat, csize in grid:
         rep = evaluate_retrieval(
             examples,
@@ -252,18 +300,54 @@ def main() -> int:
             chunking_strategy=strat,
             chunk_size=csize,
         )
+        key = f"{emb_prov}/{strat}"
+        report_objs[key] = rep
         reports.append(rep.model_dump())
         r5 = rep.metrics["recall@5"]
+        rb = rep.metrics["recall@3000chars"]
         m5 = rep.metrics["mrr@5"]
         n5 = rep.metrics["ndcg@5"]
         print(
-            f"{emb_prov}/{strat}({csize}, chunks={rep.n_chunks}): "
+            f"{key}({csize}, chunks={rep.n_chunks}): "
             f"recall@5={r5.mean:.3f} [{r5.ci_low:.3f},{r5.ci_high:.3f}], "
+            f"recall@3000c={rb.mean:.3f} [{rb.ci_low:.3f},{rb.ci_high:.3f}], "
             f"MRR@5={m5.mean:.3f}, nDCG@5={n5.mean:.3f}"
         )
 
+    # Paired bootstrap CIs of per-example differences
+    paired_diffs: dict[str, Any] = {}
+    for label, a_key, b_key in [
+        ("gemini_semantic_minus_gemini_fixed", "gemini/semantic", "gemini/fixed"),
+        ("gemini_semantic_minus_hash_semantic", "gemini/semantic", "hash/semantic"),
+    ]:
+        ra, rb_obj = report_objs[a_key], report_objs[b_key]
+        eids = sorted(ra.per_example_recall5.keys())
+        paired_diffs[label] = {
+            "recall@5": bootstrap_ci(
+                [ra.per_example_recall5[e] - rb_obj.per_example_recall5[e] for e in eids]
+            ).model_dump(),
+            "recall@3000chars": bootstrap_ci(
+                [
+                    ra.per_example_recall_budget[e] - rb_obj.per_example_recall_budget[e]
+                    for e in eids
+                ]
+            ).model_dump(),
+            "mrr@5": bootstrap_ci(
+                [ra.per_example_mrr5[e] - rb_obj.per_example_mrr5[e] for e in eids]
+            ).model_dump(),
+            "ndcg@5": bootstrap_ci(
+                [ra.per_example_ndcg5[e] - rb_obj.per_example_ndcg5[e] for e in eids]
+            ).model_dump(),
+        }
+        dr5 = paired_diffs[label]["recall@5"]
+        print(
+            f"Paired diff ({label}): recall@5={dr5['mean']:+.3f} "
+            f"[{dr5['ci_low']:+.3f},{dr5['ci_high']:+.3f}]"
+        )
+
+    out_payload = {"reports": reports, "paired_diffs": paired_diffs}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8")
     print(f"Saved retrieval grid report -> {args.out}")
     return 0
 
