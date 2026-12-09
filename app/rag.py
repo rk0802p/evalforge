@@ -37,6 +37,8 @@ class RAGResult(BaseModel):
     retrieved_chunks: list[RetrievedChunk]
     config_hash: str
     latency_ms: float
+    retry_count: int = 0
+    backoff_wait_ms: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -108,6 +110,8 @@ class RAGPipeline:
             retrieved_chunks=retrieved,
             config_hash=self.config.config_hash,
             latency_ms=round(elapsed_ms, 2),
+            retry_count=response.retry_count,
+            backoff_wait_ms=response.backoff_wait_ms,
             input_tokens=response.input_tokens,
             output_tokens=response.output_tokens,
         )

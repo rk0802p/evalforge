@@ -25,7 +25,7 @@ from evals.evaluators import (
     SecretPIIEvaluator,
     compute_latency_percentiles,
 )
-from evals.schema import EvalExample, Split
+from evals.schema import EvalExample, ScoreMode, Split
 
 
 class ExampleRunResult(BaseModel):
@@ -39,6 +39,8 @@ class ExampleRunResult(BaseModel):
     schema_valid: bool = True
     scores: list[EvalScore]
     latency_ms: float
+    retry_count: int = 0
+    backoff_wait_ms: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -89,8 +91,21 @@ def run_evaluation(
         )
 
     results: list[ExampleRunResult] = []
-    metric_totals: dict[str, list[float]] = {ev.name: [] for ev in evaluators}
+    metric_totals: dict[str, list[float]] = {
+        ev.name: [] for ev in evaluators if ev.name != "latency_cost"
+    }
+    fact_scores_strict: list[float] = []
+    fact_passes_strict: list[bool] = []
+    fact_coverage_vals: list[float] = []
+    must_refuse_passes: list[bool] = []
+    answerable_false_refusals: list[bool] = []
+    schema_invalid_json = 0
+    schema_empty_answer = 0
+    schema_ungrounded_citation = 0
+    schema_other_failure = 0
     latencies: list[float] = []
+    total_retries = 0
+    total_backoff_ms = 0.0
     total_in = 0
     total_out = 0
 
@@ -98,8 +113,38 @@ def run_evaluation(
         rag_result = pipeline.answer(example.question)
         scores = [ev.evaluate(example, rag_result) for ev in evaluators]
         for s in scores:
+            if s.metric == "latency_cost":
+                continue
+            if s.metric == "fact_recall":
+                if example.must_refuse:
+                    continue
+                if example.score_mode == ScoreMode.FACTS:
+                    fact_scores_strict.append(s.score)
+                    fact_passes_strict.append(s.passed)
+                    metric_totals[s.metric].append(s.score)
+                else:
+                    fact_coverage_vals.append(s.score)
+                continue
             metric_totals[s.metric].append(s.score)
+            if s.metric == "schema_citation" and not s.passed:
+                reason_low = s.reason.lower()
+                if not rag_result.schema_valid:
+                    schema_invalid_json += 1
+                elif not rag_result.answer.strip():
+                    schema_empty_answer += 1
+                elif "ungrounded citations" in reason_low:
+                    schema_ungrounded_citation += 1
+                else:
+                    schema_other_failure += 1
+            elif s.metric == "abstention_accuracy":
+                if example.must_refuse:
+                    must_refuse_passes.append(s.passed)
+                else:
+                    answerable_false_refusals.append(bool(s.metadata.get("false_refusal", False)))
+
         latencies.append(rag_result.latency_ms)
+        total_retries += rag_result.retry_count
+        total_backoff_ms += rag_result.backoff_wait_ms
         total_in += rag_result.input_tokens
         total_out += rag_result.output_tokens
         results.append(
@@ -112,18 +157,42 @@ def run_evaluation(
                 schema_valid=rag_result.schema_valid,
                 scores=scores,
                 latency_ms=rag_result.latency_ms,
+                retry_count=rag_result.retry_count,
+                backoff_wait_ms=rag_result.backoff_wait_ms,
                 input_tokens=rag_result.input_tokens,
                 output_tokens=rag_result.output_tokens,
             )
         )
 
     p50_ms, p95_ms = compute_latency_percentiles(latencies)
-    summary = {
+    summary: dict[str, float] = {
         metric: round(sum(vals) / len(vals), 4) if vals else 0.0
         for metric, vals in metric_totals.items()
     }
+    if fact_passes_strict:
+        summary["fact_recall_all_facts_pass_rate"] = round(
+            sum(1 for p in fact_passes_strict if p) / len(fact_passes_strict), 4
+        )
+    if fact_coverage_vals:
+        summary["fact_coverage_avg"] = round(
+            sum(fact_coverage_vals) / len(fact_coverage_vals), 4
+        )
+    if must_refuse_passes:
+        summary["refusal_recall"] = round(
+            sum(1 for p in must_refuse_passes if p) / len(must_refuse_passes), 4
+        )
+    if answerable_false_refusals:
+        summary["false_refusal_rate"] = round(
+            sum(1 for fr in answerable_false_refusals if fr) / len(answerable_false_refusals), 4
+        )
+    summary["schema_invalid_json_count"] = float(schema_invalid_json)
+    summary["schema_empty_answer_count"] = float(schema_empty_answer)
+    summary["schema_ungrounded_citation_count"] = float(schema_ungrounded_citation)
+    summary["schema_other_failure_count"] = float(schema_other_failure)
     summary["latency_p50_ms"] = p50_ms
     summary["latency_p95_ms"] = p95_ms
+    summary["total_retry_count"] = float(total_retries)
+    summary["total_backoff_wait_ms"] = round(total_backoff_ms, 2)
     summary["total_input_tokens"] = float(total_in)
     summary["total_output_tokens"] = float(total_out)
     summary["total_cost_usd"] = estimate_cost_usd(config.model, total_in, total_out)

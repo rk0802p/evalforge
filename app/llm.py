@@ -44,6 +44,8 @@ class LLMResponse(BaseModel):
     output_tokens: int = 0
     finish_reason: str | None = None
     reasoning: str | None = None
+    retry_count: int = 0
+    backoff_wait_ms: float = 0.0
 
 
 class LLMClient(Protocol):
@@ -87,16 +89,18 @@ class OpenAIClient:
         self.reasoning_effort = reasoning_effort
         self._client = http_client or httpx.Client(timeout=60.0)
 
-    def _request_with_retry(
+    def _request_with_retry_meta(
         self,
         method: str,
         path: str,
         json_body: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], int, float]:
         if not self.api_key:
             raise ValueError(f"{self.api_key_env} is required for {self.provider_name}")
         url = f"{self.base_url}{path}"
         headers = {"Authorization": f"Bearer {self.api_key}"}
+        retry_count = 0
+        backoff_wait_ms = 0.0
 
         for attempt in range(self.max_retries + 1):
             try:
@@ -109,6 +113,8 @@ class OpenAIClient:
             except (httpx.TimeoutException, httpx.TransportError):
                 if attempt < self.max_retries:
                     delay = min(60.0, self.backoff_base * (2**attempt))
+                    retry_count += 1
+                    backoff_wait_ms += delay * 1000.0
                     time.sleep(delay)
                     continue
                 raise
@@ -119,12 +125,23 @@ class OpenAIClient:
                     if retry_after and retry_after.replace(".", "", 1).isdigit()
                     else min(60.0, self.backoff_base * (2**attempt))
                 )
+                retry_count += 1
+                backoff_wait_ms += delay * 1000.0
                 time.sleep(delay)
                 continue
             response.raise_for_status()
             data: dict[str, Any] = response.json()
-            return data
+            return data, retry_count, round(backoff_wait_ms, 2)
         raise RuntimeError(f"Exhausted retries calling {url}")
+
+    def _request_with_retry(
+        self,
+        method: str,
+        path: str,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        data, _, _ = self._request_with_retry_meta(method, path, json_body=json_body)
+        return data
 
     def list_models(self) -> list[dict[str, Any]]:
         """Query the OpenAI-compatible /models endpoint."""
@@ -153,7 +170,7 @@ class OpenAIClient:
         if self.reasoning_effort is not None:
             body["reasoning_effort"] = self.reasoning_effort
 
-        payload = self._request_with_retry(
+        payload, retry_count, backoff_wait_ms = self._request_with_retry_meta(
             "POST",
             "/chat/completions",
             json_body=body,
@@ -169,6 +186,8 @@ class OpenAIClient:
             output_tokens=int(usage.get("completion_tokens", 0)),
             finish_reason=choice.get("finish_reason"),
             reasoning=message.get("reasoning") or message.get("reasoning_content"),
+            retry_count=retry_count,
+            backoff_wait_ms=backoff_wait_ms,
         )
 
 
