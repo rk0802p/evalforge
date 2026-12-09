@@ -1,0 +1,163 @@
+"""Corpus loader and section_id indexer for pinned markdown documentation."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from app.vector_store import DocumentChunk
+
+DEFAULT_DOCS_DIR = Path(__file__).parent / "data" / "fastapi_docs"
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+ANCHOR_RE = re.compile(r"\s*\{\s*#([a-zA-Z0-9_-]+)\s*\}\s*$")
+
+
+class CorpusSection(BaseModel):
+    """A single heading-delimited section in the documentation corpus."""
+
+    section_id: str
+    path: str
+    heading: str
+    text: str
+
+
+def slugify_heading(heading: str) -> str:
+    """Convert a markdown heading into a stable URL-style slug."""
+    cleaned = ANCHOR_RE.sub("", heading)
+    cleaned = re.sub(r"`([^`]*)`", r"\1", cleaned)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = cleaned.lower().strip()
+    cleaned = re.sub(r"[^a-z0-9\s-]", "", cleaned)
+    cleaned = re.sub(r"[\s-]+", "-", cleaned).strip("-")
+    return cleaned or "section"
+
+
+def _extract_heading_and_slug(raw_heading: str) -> tuple[str, str]:
+    anchor_match = ANCHOR_RE.search(raw_heading)
+    clean_heading = ANCHOR_RE.sub("", raw_heading).strip()
+    if anchor_match:
+        return clean_heading, anchor_match.group(1)
+    return clean_heading, slugify_heading(clean_heading)
+
+
+def parse_markdown_sections(text: str, rel_path: str) -> list[CorpusSection]:
+    """Split a markdown document into heading-anchored CorpusSection objects."""
+    lines = text.splitlines(keepends=True)
+    in_fence = False
+    headings: list[tuple[int, str]] = []
+    offset = 0
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+        elif not in_fence:
+            match = HEADING_RE.match(line.rstrip("\r\n"))
+            if match:
+                headings.append((offset, match.group(2).strip()))
+        offset += len(line)
+
+    if not headings:
+        return [
+            CorpusSection(
+                section_id=f"{rel_path}#document",
+                path=rel_path,
+                heading=rel_path,
+                text=text.strip(),
+            )
+        ]
+
+    sections: list[CorpusSection] = []
+    seen_slugs: dict[str, int] = {}
+    for idx, (start_pos, raw_heading) in enumerate(headings):
+        end_pos = headings[idx + 1][0] if idx + 1 < len(headings) else len(text)
+        heading_text, base_slug = _extract_heading_and_slug(raw_heading)
+        count = seen_slugs.get(base_slug, 0)
+        seen_slugs[base_slug] = count + 1
+        slug = base_slug if count == 0 else f"{base_slug}-{count}"
+        section_id = f"{rel_path}#{slug}"
+        sections.append(
+            CorpusSection(
+                section_id=section_id,
+                path=rel_path,
+                heading=heading_text,
+                text=text[start_pos:end_pos].strip(),
+            )
+        )
+    return sections
+
+
+def load_corpus_sections(docs_dir: Path = DEFAULT_DOCS_DIR) -> dict[str, CorpusSection]:
+    """Load all markdown files in docs_dir and index them by section_id."""
+    if not docs_dir.exists():
+        raise FileNotFoundError(f"Corpus directory not found: {docs_dir}")
+    index: dict[str, CorpusSection] = {}
+    for md_path in sorted(docs_dir.rglob("*.md")):
+        rel_path = md_path.relative_to(docs_dir).as_posix()
+        content = md_path.read_text(encoding="utf-8")
+        for section in parse_markdown_sections(content, rel_path):
+            index[section.section_id] = section
+    return index
+
+
+def chunk_corpus(
+    docs_dir: Path = DEFAULT_DOCS_DIR,
+    chunk_size: int = 400,
+    chunk_overlap: int = 50,
+) -> list[DocumentChunk]:
+    """Chunk all corpus documents while preserving section_id provenance."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    if chunk_overlap < 0 or chunk_overlap >= chunk_size:
+        raise ValueError("chunk_overlap must be >= 0 and < chunk_size")
+
+    chunks: list[DocumentChunk] = []
+    step = chunk_size - chunk_overlap
+
+    for md_path in sorted(docs_dir.rglob("*.md")):
+        rel_path = md_path.relative_to(docs_dir).as_posix()
+        raw = md_path.read_text(encoding="utf-8")
+        sections = parse_markdown_sections(raw, rel_path)
+
+        # Build contiguous text and character spans for each section
+        spans: list[tuple[int, int, str]] = []
+        parts: list[str] = []
+        cursor = 0
+        for sec in sections:
+            if not sec.text:
+                continue
+            part = sec.text + "\n\n"
+            spans.append((cursor, cursor + len(part), sec.section_id))
+            parts.append(part)
+            cursor += len(part)
+
+        full_text = "".join(parts).strip()
+        if not full_text:
+            continue
+
+        start = 0
+        idx = 0
+        while start < len(full_text):
+            end = min(start + chunk_size, len(full_text))
+            segment = full_text[start:end].strip()
+            if segment:
+                overlapping_ids = [
+                    sid
+                    for s_start, s_end, sid in spans
+                    if s_start < end and s_end > start
+                ]
+                chunks.append(
+                    DocumentChunk(
+                        chunk_id=f"{rel_path}::chunk_{idx}",
+                        text=segment,
+                        source=rel_path,
+                        section_ids=overlapping_ids,
+                    )
+                )
+                idx += 1
+            if end >= len(full_text):
+                break
+            start += step
+    return chunks

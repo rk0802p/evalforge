@@ -1,0 +1,63 @@
+from app.chunker import chunk_text
+from app.config import EvalConfig
+from app.llm import LLMResponse
+from app.rag import RAGPipeline
+from app.vector_store import FAISSVectorStore
+
+
+class StubLLMClient:
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
+        self.last_prompt: str = ""
+
+    def generate(
+        self,
+        prompt: str,
+        system: str | None = None,
+        temperature: float = 0.0,
+    ) -> LLMResponse:
+        self.last_prompt = prompt
+        return LLMResponse(
+            content=self._reply,
+            model="stub-model",
+            provider="stub",
+            input_tokens=20,
+            output_tokens=5,
+        )
+
+
+def test_chunk_text_respects_size_and_overlap() -> None:
+    text = "a" * 250
+    chunks = chunk_text(text, source="doc.md", chunk_size=100, chunk_overlap=20)
+    assert len(chunks) == 3
+    assert chunks[0].chunk_id == "doc.md::chunk_0"
+    assert len(chunks[0].text) == 100
+
+
+def test_faiss_store_retrieves_relevant_chunk() -> None:
+    chunks = chunk_text(
+        "FastAPI returns 422 for invalid path parameters.\n\n"
+        "BackgroundTasks runs functions after returning a response.",
+        source="fastapi.md",
+        chunk_size=70,
+        chunk_overlap=10,
+    )
+    store = FAISSVectorStore()
+    store.add(chunks)
+    hits = store.search("non-integer path parameter 422", k=1)
+    assert len(hits) == 1
+    assert "422" in hits[0].chunk.text
+
+
+def test_rag_pipeline_answers_with_config_hash() -> None:
+    cfg = EvalConfig(model="stub-model", retriever_k=1, prompt_version="v1")
+    store = FAISSVectorStore()
+    store.add(chunk_text("FastAPI uses Pydantic BaseModel for request bodies.", source="doc.md"))
+    stub = StubLLMClient("FastAPI uses Pydantic BaseModel.")
+    pipeline = RAGPipeline(config=cfg, vector_store=store, llm_client=stub)
+
+    result = pipeline.answer("How do you declare a request body?")
+    assert result.config_hash == cfg.config_hash
+    assert "BaseModel" in result.answer
+    assert len(result.retrieved_chunks) == 1
+    assert "Pydantic BaseModel" in stub.last_prompt

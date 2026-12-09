@@ -1,0 +1,14 @@
+Answer the question using ONLY the provided context.
+Respond with valid JSON matching this exact schema:
+{{"answer": "<concise answer>", "refused": false, "cited_section_ids": ["<section_id>"]}}
+
+If the context does not contain enough information, set:
+{{"answer": "I don't know based on the provided context.", "refused": true, "cited_section_ids": []}}
+
+Only cite section_id values that appear in [section_id] brackets in the context.
+
+Context:
+{context}
+
+Question: {query}
+JSON:
