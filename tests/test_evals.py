@@ -757,3 +757,48 @@ def test_judge_only_fact_recall_returns_na_and_score_mode_routing() -> None:
         resolve_answer_passed(ScoreMode.FACTS_PLUS_JUDGE, fact_passed=True, judge_passed=None)
         is None
     )
+
+
+def test_quote_in_contexts_normalization_and_ellipsis_guardrails() -> None:
+    from evals.evaluators import quote_in_contexts
+
+    chunk_a = (
+        "If one of your dependencies is declared multiple times, **FastAPI** will know to "
+        "call that *sub-dependency* only once per request, and _save_ it in a "
+        '<dfn title="utility">cache</dfn> using `use_cache=False`.'
+    )
+    chunk_b = (
+        "You might benefit from using other bigger tools like [Celery](https://docs.celeryq.dev) "
+        "for heavy background computation."
+    )
+    contexts = [chunk_a, chunk_b]
+
+    # Positive: bold/italic/underscore/code-span/HTML/link + ordered same-chunk ellipsis
+    assert quote_in_contexts(
+        "FastAPI will know to call that sub-dependency only once per request",
+        contexts,
+    )
+    assert quote_in_contexts(
+        "save it in a cache using use_cache=False.",
+        contexts,
+    )
+    assert quote_in_contexts(
+        "other bigger tools like Celery for heavy background computation.",
+        contexts,
+    )
+    assert quote_in_contexts(
+        "dependencies is declared multiple times... only once per request",
+        contexts,
+    )
+
+    # Negative: hallucinated, out-of-order ellipsis, cross-chunk split, trivial short fragments
+    assert not quote_in_contexts("FastAPI uses Redis by default.", contexts)
+    assert not quote_in_contexts(
+        "only once per request... dependencies is declared multiple times",
+        contexts,
+    )
+    assert not quote_in_contexts(
+        "once per request... bigger tools like Celery",
+        contexts,
+    )
+    assert not quote_in_contexts("the... and", contexts)

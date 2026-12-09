@@ -115,6 +115,69 @@ class Evaluator(Protocol):
         ...
 
 
+def _normalize_quote_text(text: str) -> str:
+    """Normalize inline markdown, HTML tags, quotes, and whitespace for quote matching."""
+    cleaned = re.sub(r"<[^>]+>", "", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = cleaned.replace("`", "").replace("*", "")
+    cleaned = re.sub(r"(?<!\w)_|_(?!\w)", "", cleaned)
+    cleaned = (
+        cleaned.replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201c", "'")
+        .replace("\u201d", "'")
+        .replace('"', "'")
+    )
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def quote_in_contexts(
+    quote: str,
+    contexts: list[str],
+    *,
+    min_total_chars: int = 12,
+    min_segment_chars: int = 4,
+    max_segment_gap: int = 200,
+) -> bool:
+    """Verify quote appears in >=1 chunk, handling markdown, HTML, and bounded ellipsis."""
+    norm_quote = _normalize_quote_text(quote)
+    if not norm_quote:
+        return False
+
+    raw_segments = re.split(r"\.\.\.|\u2026", norm_quote)
+    segments = [seg.strip(" ,;:") for seg in raw_segments if seg.strip(" ,;:")]
+    if not segments:
+        return False
+
+    if len(segments) == 1:
+        seg = segments[0]
+        if len(seg) < min_segment_chars:
+            return False
+        return any(seg in _normalize_quote_text(ctx) for ctx in contexts)
+
+    if sum(len(s) for s in segments) < min_total_chars:
+        return False
+    if any(len(s) < min_segment_chars for s in segments):
+        return False
+
+    for ctx in contexts:
+        norm_ctx = _normalize_quote_text(ctx)
+        cursor = 0
+        matched_all = True
+        for i, seg in enumerate(segments):
+            idx = norm_ctx.find(seg, cursor)
+            if idx == -1:
+                matched_all = False
+                break
+            if i > 0 and (idx - cursor) > max_segment_gap:
+                matched_all = False
+                break
+            cursor = idx + len(seg)
+        if matched_all:
+            return True
+    return False
+
+
 def normalize_for_match(text: str, *, case_sensitive: bool = False) -> str:
     """Normalize quotes, markdown backticks/asterisks, and code whitespace."""
     normalized = text if case_sensitive else text.lower()

@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.llm import LLMClient, OpenAIClient
+from evals.evaluators import quote_in_contexts
 
 CLAIM_DECOMPOSE_SYSTEM = (
     "Decompose the given answer into a list of short, self-contained atomic factual claims. "
@@ -125,11 +126,7 @@ VERIFY_RESPONSE_FORMAT = _json_schema_response_format(
 
 
 def _quote_in_contexts(quote: str, contexts: list[str]) -> bool:
-    q_norm = re.sub(r"\s+", " ", quote).strip()
-    if not q_norm:
-        return False
-    combined = re.sub(r"\s+", " ", "\n\n".join(contexts)).strip()
-    return q_norm in combined
+    return quote_in_contexts(quote, contexts)
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
