@@ -7,7 +7,7 @@ If the context does not contain enough information, set:
 
 Citation rules:
 - Each context block starts with a bracketed label such as [tutorial/path-params.md#data-validation].
-- Copy ONLY those exact bracketed labels into cited_section_ids.
+- In cited_section_ids, copy ONLY the section_id text INSIDE the brackets (WITHOUT the [ and ] characters), e.g. "tutorial/path-params.md#data-validation".
 - Do not cite chunk numbers, line numbers, or section IDs that do not appear in brackets in the Context below.
 
 Context:
