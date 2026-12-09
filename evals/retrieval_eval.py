@@ -241,7 +241,7 @@ def main() -> int:
         ("hash", "hash-256", "fixed", 400),
         ("hash", "hash-256", "semantic", 800),
         ("gemini", "models/gemini-embedding-001", "fixed", 400),
-        ("gemini", "models/gemini-embedding-001", "semantic", 800),
+        ("gemini", "models/gemini-embedding-2", "semantic", 800),
     ]
     reports: list[dict[str, Any]] = []
     for emb_prov, emb_model, strat, csize in grid:

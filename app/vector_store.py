@@ -86,8 +86,8 @@ class OpenAICompatibleEmbedder:
         cache_dir: Path | None = Path(".cache/embeddings"),
         batch_size: int = 32,
         timeout: float = 60.0,
-        max_retries: int = 6,
-        backoff_base: float = 2.0,
+        max_retries: int = 8,
+        backoff_base: float = 5.0,
     ) -> None:
         load_dotenv_if_present()
         if provider not in OPENAI_COMPATIBLE_PROVIDERS:
@@ -144,7 +144,13 @@ class OpenAICompatibleEmbedder:
                     continue
                 raise
             if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
-                time.sleep(min(60.0, self.backoff_base * (2**attempt)))
+                retry_after = resp.headers.get("Retry-After")
+                delay = (
+                    float(retry_after)
+                    if retry_after and retry_after.replace(".", "", 1).isdigit()
+                    else min(65.0, self.backoff_base * (2**attempt))
+                )
+                time.sleep(delay)
                 continue
             resp.raise_for_status()
             payload = resp.json()
@@ -174,6 +180,8 @@ class OpenAICompatibleEmbedder:
 
         missing_items = list(unique_missing.items())
         for i in range(0, len(missing_items), self.batch_size):
+            if i > 0:
+                time.sleep(1.5)
             batch = missing_items[i : i + self.batch_size]
             vecs = self._fetch_batch([t for _, t in batch])
             for (k, _), vec in zip(batch, vecs, strict=True):
