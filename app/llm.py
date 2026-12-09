@@ -154,6 +154,9 @@ class OpenAIClient:
         prompt: str,
         system: str | None = None,
         temperature: float = 0.0,
+        *,
+        max_tokens: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> LLMResponse:
         messages: list[dict[str, str]] = []
         if system:
@@ -165,10 +168,13 @@ class OpenAIClient:
             "messages": messages,
             "temperature": temperature,
         }
-        if self.max_tokens is not None:
-            body["max_tokens"] = self.max_tokens
+        effective_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
+        if effective_max_tokens is not None:
+            body["max_tokens"] = effective_max_tokens
         if self.reasoning_effort is not None:
             body["reasoning_effort"] = self.reasoning_effort
+        if response_format is not None:
+            body["response_format"] = response_format
 
         payload, retry_count, backoff_wait_ms = self._request_with_retry_meta(
             "POST",

@@ -131,11 +131,11 @@ def run_crosscheck(
                 continue
 
             c_key = f"{eid}::{judge_model}"
-            v2_key = f"{eid}::{judge_model}::ours_v2"
+            v3_key = f"{eid}::{judge_model}::ours_v3"
             cached_ragas = cache.get(c_key, {}).get("ragas")
-            cached_v2 = cache.get(v2_key)
-            if isinstance(cached_v2, dict) and cached_ragas is not None:
-                rows.append(cached_v2)
+            cached_v3 = cache.get(v3_key)
+            if isinstance(cached_v3, dict) and cached_ragas is not None:
+                rows.append(cached_v3)
                 continue
 
             ours_res: FaithfulnessResult = score_faithfulness(
@@ -174,7 +174,7 @@ def run_crosscheck(
                 "downgraded_count": ours_res.downgraded_count,
                 "claims": [c.model_dump() for c in ours_res.claims],
             }
-            cache[v2_key] = entry
+            cache[v3_key] = entry
             _save_cache(cache_path, cache)
             rows.append(entry)
 

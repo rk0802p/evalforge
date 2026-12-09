@@ -653,3 +653,49 @@ def test_faithfulness_refusal_na_and_quote_downgrade() -> None:
     assert empty_j.calls == 2  # retried once
     assert err_res.status == "error"
     assert err_res.score is None
+    assert "Empty claims list" in err_res.error_reason
+
+    # Structured json_schema response_format + max_tokens forwarded to OpenAIClient
+    import json
+    from typing import Any
+
+    import httpx
+
+    from app.llm import OpenAIClient
+
+    seen_bodies: list[dict[str, Any]] = []
+
+    def faith_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_bodies.append(body)
+        if body["response_format"]["json_schema"]["name"] == "claim_list":
+            content = '{"claims": ["FastAPI returns 422."]}'
+        else:
+            content = (
+                '{"verdicts": [{"claim": "FastAPI returns 422.", '
+                '"verdict": "supported", "evidence_quote": "FastAPI returns 422."}]}'
+            )
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": content}, "finish_reason": "stop"}]},
+        )
+
+    oa_judge = OpenAIClient(
+        model="gemini-3.5-flash-lite",
+        api_key="test-key",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        provider_name="gemini",
+        http_client=httpx.Client(transport=httpx.MockTransport(faith_handler)),
+    )
+    oa_res = score_faithfulness(
+        oa_judge,
+        "Q?",
+        "FastAPI returns 422.",
+        ["FastAPI returns 422."],
+        example_id="oa1",
+    )
+    assert oa_res.status == "scored"
+    assert oa_res.score == 1.0
+    assert len(seen_bodies) == 2
+    assert seen_bodies[0]["response_format"]["type"] == "json_schema"
+    assert seen_bodies[0]["max_tokens"] == 2048

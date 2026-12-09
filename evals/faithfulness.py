@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.llm import LLMClient
+from app.llm import LLMClient, OpenAIClient
 
 CLAIM_DECOMPOSE_SYSTEM = (
     "Decompose the given answer into a list of short, self-contained atomic factual claims. "
@@ -55,6 +55,75 @@ class FaithfulnessResult(BaseModel):
     output_tokens: int = 0
 
 
+class ClaimListSchema(BaseModel):
+    """Structured schema for atomic claim decomposition."""
+
+    claims: list[str]
+
+
+class ClaimVerdictItemSchema(BaseModel):
+    """Structured schema for one verified claim."""
+
+    claim: str
+    verdict: Literal["supported", "unsupported", "contradicted"]
+    evidence_quote: str
+
+
+class ClaimVerdictListSchema(BaseModel):
+    """Structured schema for claim verification response."""
+
+    verdicts: list[ClaimVerdictItemSchema]
+
+
+def _json_schema_response_format(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": name,
+            "strict": True,
+            "schema": schema,
+        },
+    }
+
+
+DECOMPOSE_RESPONSE_FORMAT = _json_schema_response_format(
+    "claim_list",
+    {
+        "type": "object",
+        "properties": {"claims": {"type": "array", "items": {"type": "string"}}},
+        "required": ["claims"],
+        "additionalProperties": False,
+    },
+)
+
+VERIFY_RESPONSE_FORMAT = _json_schema_response_format(
+    "claim_verdicts",
+    {
+        "type": "object",
+        "properties": {
+            "verdicts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "claim": {"type": "string"},
+                        "verdict": {
+                            "type": "string",
+                            "enum": ["supported", "unsupported", "contradicted"],
+                        },
+                        "evidence_quote": {"type": "string"},
+                    },
+                    "required": ["claim", "verdict", "evidence_quote"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["verdicts"],
+        "additionalProperties": False,
+    },
+)
+
+
 def _quote_in_contexts(quote: str, contexts: list[str]) -> bool:
     q_norm = re.sub(r"\s+", " ", quote).strip()
     if not q_norm:
@@ -90,27 +159,44 @@ def score_faithfulness(
     in_tok = 0
     out_tok = 0
     claims: list[str] = []
+    last_error = ""
     for _attempt in range(2):
-        decomp_res = judge_client.generate(
-            prompt=f"Question: {query}\n\nAnswer:\n{answer}",
-            system=CLAIM_DECOMPOSE_SYSTEM,
-            temperature=0.0,
-        )
+        if isinstance(judge_client, OpenAIClient):
+            decomp_res = judge_client.generate(
+                prompt=f"Question: {query}\n\nAnswer:\n{answer}",
+                system=CLAIM_DECOMPOSE_SYSTEM,
+                temperature=0.0,
+                max_tokens=2048,
+                response_format=DECOMPOSE_RESPONSE_FORMAT,
+            )
+        else:
+            decomp_res = judge_client.generate(
+                prompt=f"Question: {query}\n\nAnswer:\n{answer}",
+                system=CLAIM_DECOMPOSE_SYSTEM,
+                temperature=0.0,
+            )
         in_tok += decomp_res.input_tokens
         out_tok += decomp_res.output_tokens
         decomp_json = _extract_json(decomp_res.content)
+        if not decomp_json:
+            last_error = (
+                f"Invalid JSON (finish_reason={decomp_res.finish_reason!r}): "
+                f"{decomp_res.content[:120]!r}"
+            )
+            continue
         raw_claims = decomp_json.get("claims", [])
         if isinstance(raw_claims, list):
             claims = [str(c).strip() for c in raw_claims if str(c).strip()]
         if claims:
             break
+        last_error = f"Empty claims list (finish_reason={decomp_res.finish_reason!r})."
 
     if not claims:
         return FaithfulnessResult(
             example_id=example_id,
             status="error",
             score=None,
-            error_reason="Empty or invalid claim decomposition after retry.",
+            error_reason=last_error or "Empty or invalid claim decomposition after retry.",
             input_tokens=in_tok,
             output_tokens=out_tok,
         )
@@ -120,11 +206,20 @@ def score_faithfulness(
         f"Source contexts:\n{ctx_block}\n\nClaims to verify:\n"
         + "\n".join(f"- {c}" for c in claims)
     )
-    verify_res = judge_client.generate(
-        prompt=verify_prompt,
-        system=CLAIM_VERIFY_SYSTEM,
-        temperature=0.0,
-    )
+    if isinstance(judge_client, OpenAIClient):
+        verify_res = judge_client.generate(
+            prompt=verify_prompt,
+            system=CLAIM_VERIFY_SYSTEM,
+            temperature=0.0,
+            max_tokens=2048,
+            response_format=VERIFY_RESPONSE_FORMAT,
+        )
+    else:
+        verify_res = judge_client.generate(
+            prompt=verify_prompt,
+            system=CLAIM_VERIFY_SYSTEM,
+            temperature=0.0,
+        )
     in_tok += verify_res.input_tokens
     out_tok += verify_res.output_tokens
     verify_json = _extract_json(verify_res.content)
