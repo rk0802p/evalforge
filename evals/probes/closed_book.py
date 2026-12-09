@@ -27,10 +27,12 @@ CLOSED_BOOK_SYSTEM = (
 
 SEMANTIC_JUDGE_SYSTEM = (
     "You are a strict factual evaluator. Given a question, a list of required facts, "
-    "and a candidate answer, determine if the candidate answer affirmatively states or "
-    "clearly paraphrases ALL required facts without refusing, hedging away the answer, "
-    "or negating them. Respond with valid JSON only: "
-    '{"answered": true} or {"answered": false}.'
+    "and a candidate answer, evaluate EACH required fact independently. "
+    "A fact is supported only if the candidate answer affirmatively states or clearly "
+    "paraphrases it without refusing, hedging away the answer, or negating it. "
+    "For every supported fact, copy a verbatim evidence_quote substring directly from "
+    "the candidate answer. Respond with valid JSON only: "
+    '{"facts": [{"fact": "<fact>", "supported": true, "evidence_quote": "<exact quote>"}]}'
 )
 
 NEGATION_OR_REFUSAL_PHRASES: tuple[str, ...] = ABSTENTION_PHRASES + (
@@ -142,14 +144,23 @@ def _format_fact_for_judge(fact: str | FactSpec) -> str:
     return fs.canonical
 
 
+def _verify_quote_in_answer(quote: str, answer: str) -> bool:
+    """Verify that a non-empty evidence_quote is a verbatim (whitespace-normalized) substring."""
+    q_norm = re.sub(r"\s+", " ", quote).strip()
+    if not q_norm:
+        return False
+    a_norm = re.sub(r"\s+", " ", answer).strip()
+    return q_norm in a_norm
+
+
 def _semantic_fact_match(
     judge_client: LLMClient,
     question: str,
     required_facts: list[str | FactSpec],
     answer: str,
-) -> tuple[bool, int, int]:
+) -> tuple[bool, int, int, list[dict[str, Any]]]:
     if not required_facts or _abstained_or_negated(answer):
-        return False, 0, 0
+        return False, 0, 0, []
     prompt = (
         f"Question: {question}\n"
         f"Required facts:\n"
@@ -159,16 +170,34 @@ def _semantic_fact_match(
     res = judge_client.generate(prompt=prompt, system=SEMANTIC_JUDGE_SYSTEM, temperature=0.0)
     raw = res.content.strip()
     match = re.search(r"\{.*\}", raw, re.DOTALL)
-    answered = False
+    verdicts: list[dict[str, Any]] = []
     if match:
         try:
             parsed = json.loads(match.group(0))
-            answered = bool(parsed.get("answered", False))
+            raw_facts = parsed.get("facts")
+            if isinstance(raw_facts, list):
+                for item in raw_facts:
+                    if not isinstance(item, dict):
+                        continue
+                    fact_name = str(item.get("fact", ""))
+                    claimed = bool(item.get("supported", False))
+                    quote = str(item.get("evidence_quote", ""))
+                    verified = claimed and _verify_quote_in_answer(quote, answer)
+                    verdicts.append(
+                        {
+                            "fact": fact_name,
+                            "claimed_supported": claimed,
+                            "supported": verified,
+                            "downgraded": claimed and not verified,
+                            "evidence_quote": quote,
+                        }
+                    )
         except json.JSONDecodeError:
-            answered = '"answered": true' in raw.lower()
-    else:
-        answered = "true" in raw.lower() and "false" not in raw.lower()
-    return answered, res.input_tokens, res.output_tokens
+            verdicts = []
+    answered = bool(verdicts) and len(verdicts) >= len(required_facts) and all(
+        bool(v["supported"]) for v in verdicts
+    )
+    return answered, res.input_tokens, res.output_tokens, verdicts
 
 
 def _load_cache(cache_path: Path | None) -> dict[str, Any]:
@@ -278,7 +307,7 @@ def run_closed_book_probe(
                         ensure_ascii=False,
                     ).encode("utf-8")
                 ).hexdigest()[:8]
-                judge_key = f"{ex.id}::judge_{judge_slug}_{facts_sig}_{sample_idx}"
+                judge_key = f"{ex.id}::judge_v2_{judge_slug}_{facts_sig}_{sample_idx}"
                 with cache_lock:
                     j_cached = cache.get(judge_key)
                 if isinstance(j_cached, dict) and "answered" in j_cached:
@@ -286,7 +315,7 @@ def run_closed_book_probe(
                     in_tok += int(j_cached.get("input_tokens", 0))
                     out_tok += int(j_cached.get("output_tokens", 0))
                 else:
-                    sem_ok, j_in, j_out = _semantic_fact_match(
+                    sem_ok, j_in, j_out, verdicts = _semantic_fact_match(
                         judge_client,
                         ex.question,
                         ex.required_facts,
@@ -297,6 +326,7 @@ def run_closed_book_probe(
                     with cache_lock:
                         cache[judge_key] = {
                             "answered": sem_ok,
+                            "facts": verdicts,
                             "input_tokens": j_in,
                             "output_tokens": j_out,
                         }

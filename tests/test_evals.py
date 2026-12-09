@@ -492,3 +492,60 @@ def test_validate_reference_self_pass_discrimination_waivers_and_cross_match() -
     cross = check_cross_match_lint([ex1_waived, *others], min_other_matches=3)
     assert len(cross) >= 1
     assert "matches 4 other refs" in cross[0]
+
+
+def test_semantic_judge_downgrades_missing_quote_and_judge_audit_kappa() -> None:
+    from app.llm import LLMResponse
+    from evals.judge_audit import cohen_kappa, compute_judge_audit_agreement
+    from evals.probes.closed_book import _semantic_fact_match
+
+    class FakeQuoteJudge:
+        def __init__(self, content: str) -> None:
+            self._content = content
+
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            return LLMResponse(content=self._content, model="fake-judge", provider="fake")
+
+    # Claimed supported=True with fabricated quote NOT in answer -> downgraded to False
+    bad_judge = FakeQuoteJudge(
+        '{"facts": [{"fact": "422", "supported": true, "evidence_quote": "returns 999"}]}'
+    )
+    ok_bad, _, _, verdicts_bad = _semantic_fact_match(
+        bad_judge,
+        "What status?",
+        ["422"],
+        "FastAPI returns 422.",
+    )
+    assert ok_bad is False
+    assert verdicts_bad[0]["downgraded"] is True
+    assert verdicts_bad[0]["supported"] is False
+
+    # Valid verbatim quote -> supported=True
+    good_judge = FakeQuoteJudge(
+        '{"facts": [{"fact": "422", "supported": true, "evidence_quote": "returns 422"}]}'
+    )
+    ok_good, _, _, verdicts_good = _semantic_fact_match(
+        good_judge,
+        "What status?",
+        ["422"],
+        "FastAPI returns 422.",
+    )
+    assert ok_good is True
+    assert verdicts_good[0]["downgraded"] is False
+
+    po, kappa = cohen_kappa([(True, True), (False, False), (True, False), (False, False)])
+    assert po == 0.75
+    assert 0.4 < kappa < 0.6
+    summary = compute_judge_audit_agreement(
+        [
+            {"judge_verdict": True, "matcher_verdict": False, "human_verdict": True},
+            {"judge_verdict": False, "matcher_verdict": False, "human_verdict": False},
+        ]
+    )
+    assert summary["judge_vs_human"]["agree"] == 2
+    assert summary["matcher_vs_human"]["agree"] == 1
