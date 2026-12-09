@@ -1,5 +1,8 @@
 # Dataset Changelog
 
+## 1.1.1 (2026-12-09)
+- `dev`-only matcher variant repair (no edits to `test` split): added `"in the order"`, `"order they are defined"`, `"route first"`, `"/users/me") before` to `fastapi-07` variants, and `"simple (singular) type"` to `fastapi-32` variants.
+
 ## 1.1.0 (2026-12-09)
 - Facts repaired by the three-property demand/grounding/surface-robustness rule after inspecting closed-book outputs AND after one scored `dev` run on `1.0.1` (superseded). Note: the closed-book probe read `test` rows; no RAG evaluation scores exist on `test`.
 - Backward-compatible schema extension (`FactSpec`, `score_mode`, `lint_waivers`): `ambiguous` examples (`fastapi-25`..`-28`) set to `judge_only`; `adversarial` (`fastapi-29`..`-32`) and `fastapi-07` set to `facts_plus_judge`.

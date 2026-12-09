@@ -105,7 +105,13 @@ def run_crosscheck(
         if prompt_path.exists()
         else ""
     )
-    dataset_version = report.get("dataset_version", "1.1.0")
+    manifest_path = Path("evals/manifest.json")
+    manifest_ver = (
+        json.loads(manifest_path.read_text(encoding="utf-8")).get("dataset_version", "1.1.1")
+        if manifest_path.exists()
+        else "1.1.1"
+    )
+    dataset_version = report.get("dataset_version", manifest_ver)
     judge_client = create_llm_client(judge_provider, judge_model)
 
     base_url, key_env = OPENAI_COMPATIBLE_PROVIDERS[judge_provider]

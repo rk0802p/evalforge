@@ -254,8 +254,9 @@ def evaluate_retrieval(
         if prompt_path.exists()
         else ""
     )
+    ds_ver = examples[0].dataset_version if examples else dataset_version
     return RetrievalReport(
-        dataset_version=dataset_version,
+        dataset_version=ds_ver,
         prompt_version=prompt_version,
         prompt_hash=prompt_hash,
         split="dev",
