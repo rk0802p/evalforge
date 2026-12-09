@@ -584,3 +584,53 @@ def test_retrieval_metrics_section_dedupe_and_bootstrap_ci() -> None:
     ci = bootstrap_ci([1.0, 0.5, 0.0, 1.0])
     assert ci.ci_low <= ci.mean <= ci.ci_high
     assert ci.n == 4
+
+
+def test_faithfulness_refusal_na_and_quote_downgrade() -> None:
+    from app.llm import LLMResponse
+    from evals.faithfulness import score_faithfulness
+
+    class FakeFaithJudge:
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            if "Decompose the given answer" in (system or ""):
+                return LLMResponse(
+                    content='{"claims": ["FastAPI uses BaseModel.", "FastAPI uses Celery."]}',
+                    model="fake-judge",
+                    provider="fake",
+                )
+            return LLMResponse(
+                content=(
+                    '{"verdicts": ['
+                    '{"claim": "FastAPI uses BaseModel.", "verdict": "supported", '
+                    '"evidence_quote": "Declare body with BaseModel."},'
+                    '{"claim": "FastAPI uses Celery.", "verdict": "supported", '
+                    '"evidence_quote": "fabricated quote not in context"}'
+                    "]}"
+                ),
+                model="fake-judge",
+                provider="fake",
+            )
+
+    judge = FakeFaithJudge()
+    na_res = score_faithfulness(judge, "Q?", "I don't know", ["ctx"], refused=True, example_id="r1")
+    assert na_res.status == "na"
+    assert na_res.score is None
+
+    scored = score_faithfulness(
+        judge,
+        "How?",
+        "FastAPI uses BaseModel and Celery.",
+        ["Declare body with BaseModel."],
+        refused=False,
+        example_id="a1",
+    )
+    assert scored.status == "scored"
+    assert scored.claim_count == 2
+    assert scored.supported_count == 1
+    assert scored.downgraded_count == 1
+    assert scored.score == 0.5
