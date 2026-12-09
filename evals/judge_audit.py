@@ -18,6 +18,8 @@ DEFAULT_OUT = Path("evals/probes/judge_audit_labels.json")
 DEFAULT_FAITHFULNESS = Path("experiments/faithfulness_crosscheck_dev.json")
 DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
 DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
+DEFAULT_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet.json")
+DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_key.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -191,9 +193,52 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--judge-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--export", action="store_true")
     args = parser.parse_args()
 
     out_path = args.out or (DEFAULT_CLAIM_OUT if args.mode == "claims" else DEFAULT_OUT)
+
+    if args.export and args.mode == "claims":
+        samples = sample_claim_audit(
+            args.faithfulness_path,
+            args.experiment_path,
+            n_claims=args.n_claims,
+        )
+        sheet_path = args.out or DEFAULT_CLAIM_SHEET
+        key_path = sheet_path.with_name(sheet_path.stem + "_key.json")
+        blind_rows = [
+            {
+                "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
+                "example_id": item["example_id"],
+                "claim_idx": item["claim_idx"],
+                "query": item["query"],
+                "claim": item["claim"],
+                "evidence_quote": item["evidence_quote"],
+                "retrieved_chunks": item["retrieved_contexts"],
+                "human_verdict": None,
+            }
+            for item in samples
+        ]
+        key_rows = [
+            {
+                "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
+                "judge_verdict": item["judge_verdict"],
+                "raw_verdict": item["raw_verdict"],
+            }
+            for item in samples
+        ]
+        sheet_path.parent.mkdir(parents=True, exist_ok=True)
+        sheet_path.write_text(
+            json.dumps(blind_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        key_path.write_text(
+            json.dumps(key_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        n_sup = sum(1 for r in key_rows if r["judge_verdict"])
+        n_unsup = len(key_rows) - n_sup
+        print(f"Exported {len(blind_rows)} blind claims to {sheet_path} (key: {key_path})")
+        print(f"Class distribution: supported={n_sup}, unsupported/downgraded={n_unsup}")
+        return 0
 
     if args.summary:
         if not out_path.exists():
