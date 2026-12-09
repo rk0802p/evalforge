@@ -99,12 +99,19 @@ class OpenAIClient:
         headers = {"Authorization": f"Bearer {self.api_key}"}
 
         for attempt in range(self.max_retries + 1):
-            response = self._client.request(
-                method,
-                url,
-                headers=headers,
-                json=json_body,
-            )
+            try:
+                response = self._client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    json=json_body,
+                )
+            except (httpx.TimeoutException, httpx.TransportError):
+                if attempt < self.max_retries:
+                    delay = min(60.0, self.backoff_base * (2**attempt))
+                    time.sleep(delay)
+                    continue
+                raise
             if response.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
                 retry_after = response.headers.get("Retry-After")
                 delay = (

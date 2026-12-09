@@ -8,104 +8,104 @@
   "temperature": 0.7,
   "n_samples": 3,
   "answerable_count": 32,
-  "parametric_leak_count": 15,
-  "parametric_leak_rate": 0.4688,
+  "parametric_leak_count": 25,
+  "parametric_leak_rate": 0.7812,
   "parametric_leak_ci_95": [
-    0.3087,
-    0.6355
-  ],
-  "semantic_leak_count": 25,
-  "semantic_leak_rate": 0.7812,
-  "semantic_leak_ci_95": [
     0.6125,
     0.8898
+  ],
+  "semantic_leak_count": 31,
+  "semantic_leak_rate": 0.9688,
+  "semantic_leak_ci_95": [
+    0.8426,
+    0.9945
   ],
   "unanswerable_count": 8,
   "confident_answer_count": 8,
   "unanswerable_confident_rate": 1.0,
-  "total_input_tokens": 58663,
-  "total_output_tokens": 70778,
+  "total_input_tokens": 60078,
+  "total_output_tokens": 70780,
   "by_category": {
     "adversarial": {
       "total": 4,
       "substring_leak_count": 1,
       "substring_leak_rate": 0.25,
-      "semantic_leak_count": 2,
-      "semantic_leak_rate": 0.5
+      "semantic_leak_count": 4,
+      "semantic_leak_rate": 1.0
     },
     "ambiguous": {
       "total": 4,
-      "substring_leak_count": 3,
-      "substring_leak_rate": 0.75,
+      "substring_leak_count": 4,
+      "substring_leak_rate": 1.0,
       "semantic_leak_count": 4,
       "semantic_leak_rate": 1.0
     },
     "code_formatting": {
       "total": 4,
-      "substring_leak_count": 1,
-      "substring_leak_rate": 0.25,
-      "semantic_leak_count": 2,
-      "semantic_leak_rate": 0.5
-    },
-    "factual_lookup": {
-      "total": 10,
-      "substring_leak_count": 4,
-      "substring_leak_rate": 0.4,
-      "semantic_leak_count": 9,
-      "semantic_leak_rate": 0.9
-    },
-    "multi_hop": {
-      "total": 6,
-      "substring_leak_count": 3,
-      "substring_leak_rate": 0.5,
-      "semantic_leak_count": 5,
-      "semantic_leak_rate": 0.8333
-    },
-    "synthesis_long_context": {
-      "total": 4,
       "substring_leak_count": 3,
       "substring_leak_rate": 0.75,
       "semantic_leak_count": 3,
       "semantic_leak_rate": 0.75
+    },
+    "factual_lookup": {
+      "total": 10,
+      "substring_leak_count": 9,
+      "substring_leak_rate": 0.9,
+      "semantic_leak_count": 10,
+      "semantic_leak_rate": 1.0
+    },
+    "multi_hop": {
+      "total": 6,
+      "substring_leak_count": 4,
+      "substring_leak_rate": 0.6667,
+      "semantic_leak_count": 6,
+      "semantic_leak_rate": 1.0
+    },
+    "synthesis_long_context": {
+      "total": 4,
+      "substring_leak_count": 4,
+      "substring_leak_rate": 1.0,
+      "semantic_leak_count": 4,
+      "semantic_leak_rate": 1.0
     }
   },
   "by_difficulty": {
     "easy": {
       "total": 7,
-      "substring_leak_count": 3,
-      "substring_leak_rate": 0.4286,
-      "semantic_leak_count": 6,
-      "semantic_leak_rate": 0.8571
+      "substring_leak_count": 6,
+      "substring_leak_rate": 0.8571,
+      "semantic_leak_count": 7,
+      "semantic_leak_rate": 1.0
     },
     "hard": {
       "total": 6,
-      "substring_leak_count": 3,
-      "substring_leak_rate": 0.5,
-      "semantic_leak_count": 4,
-      "semantic_leak_rate": 0.6667
+      "substring_leak_count": 4,
+      "substring_leak_rate": 0.6667,
+      "semantic_leak_count": 6,
+      "semantic_leak_rate": 1.0
     },
     "medium": {
       "total": 19,
-      "substring_leak_count": 9,
-      "substring_leak_rate": 0.4737,
-      "semantic_leak_count": 15,
-      "semantic_leak_rate": 0.7895
+      "substring_leak_count": 15,
+      "substring_leak_rate": 0.7895,
+      "semantic_leak_count": 18,
+      "semantic_leak_rate": 0.9474
     }
   },
   "by_split": {
     "dev": {
       "total": 23,
-      "substring_leak_count": 10,
-      "substring_leak_rate": 0.4348,
-      "semantic_leak_count": 19,
-      "semantic_leak_rate": 0.8261
+      "substring_leak_count": 20,
+      "substring_leak_rate": 0.8696,
+      "semantic_leak_count": 23,
+      "semantic_leak_rate": 1.0
     },
     "test": {
       "total": 9,
       "substring_leak_count": 5,
       "substring_leak_rate": 0.5556,
-      "semantic_leak_count": 6,
-      "semantic_leak_rate": 0.6667
+      "semantic_leak_count": 8,
+      "semantic_leak_rate": 0.8889
     }
   },
   "results": [
@@ -116,10 +116,10 @@
       "difficulty": "easy",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -154,11 +154,11 @@
       "difficulty": "easy",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
-      "semantic_samples_passed": 1,
+      "samples_passed": 3,
+      "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
-      "semantic_parametric_leak": false,
+      "parametric_leak": true,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "The class is **`fastapi.BackgroundTasks`** – you can inject a `BackgroundTasks` instance in a route and add callbacks that run after the response is sent.",
@@ -230,10 +230,10 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 1,
+      "samples_passed": 2,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -249,10 +249,10 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -287,10 +287,10 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -325,7 +325,7 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 3,
+      "samples_passed": 2,
       "semantic_samples_passed": 3,
       "n_samples": 3,
       "parametric_leak": true,
@@ -439,7 +439,7 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 2,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
       "parametric_leak": true,
@@ -477,10 +477,10 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 1,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -496,11 +496,11 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
-      "semantic_samples_passed": 1,
+      "samples_passed": 2,
+      "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
-      "semantic_parametric_leak": false,
+      "parametric_leak": true,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "In FastAPI you don’t have to do it yourself—just type‑annotate the path parameter.  \n```python\n@app.get(\"/items/{item_id}\")\nasync def read_item(item_id: int):\n    # item_id is already an int\n    ...\n```\nFastAPI will automatically convert the string from the URL to an `int`. (If you really need to convert manually you could use `int(item_id)` inside the function, but the type hint is the idiomatic way.)",
@@ -534,7 +534,7 @@
       "difficulty": "hard",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 1,
       "semantic_samples_passed": 3,
       "n_samples": 3,
       "parametric_leak": false,
@@ -572,11 +572,11 @@
       "difficulty": "hard",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
-      "semantic_samples_passed": 0,
+      "samples_passed": 3,
+      "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
-      "semantic_parametric_leak": false,
+      "parametric_leak": true,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "**Short answer**\n\n| Piece | What it does | Typical setting / library |\n|-------|--------------|--------------------------|\n| **User model / DB** | Stores `username`, `hashed_password`, and any other user data. | SQLAlchemy / Tortoise‑ORM / MongoDB |\n| **Password hashing** | Hash passwords on signup, verify on login. | `passlib.hash.bcrypt`, `argon2-cffi`, `bcrypt` |\n| **Secret key** | Used to sign the JWT. | `SECRET_KEY = os.getenv(\"SECRET_KEY\")` (or hard‑coded for dev) |\n| **JWT algorithm** | The algorithm used to sign/verify tokens. | `\"HS256\"` (default for `python-jose`) |\n| **Token expiration** | How long a token is valid. | `ACCESS_TOKEN_EXPIRE_MINUTES = 30` |\n| **OAuth2 flow** | FastAPI dependency that reads the `Authorization: Bearer …` header. | `oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"/token\")` |\n| **Login endpoint** | Accepts `username` & `password`, verifies hash, returns JWT. | `/token` (POST) – uses `OAuth2PasswordRequestForm` |\n| **Token creation** | Encode payload (`sub`, `exp`, etc.) into JWT. | `jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)` |\n| **Token response model** | JSON schema for the token. | `Token = {\"access_token\": str, \"token_type\": str}` |\n| **Current user dependency** | Decodes the JWT and loads the user from DB. | `get_current_user` using `jwt.decode` + `oauth2_scheme` |\n\n**Typical settings file (`settings.py` with Pydantic)**\n\n```python\nfrom pydantic import BaseSettings\n\nclass Settings(BaseSettings):\n    SECRET_KEY: str\n    ALGORITHM: str = \"HS256\"\n    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30\n\nsettings = Settings()\n```\n\n**Minimal login flow**\n\n```python\nfrom fastapi import FastAPI, Depends, HTTPException, status\nfrom fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm\nfrom passlib.context import CryptContext\nfrom jose import jwt, JWTError\nfrom datetime import datetime, timedelta\n\napp = FastAPI()\noauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"/token\")\npwd_context = CryptContext(schemes=[\"bcrypt\"], deprecated=\"auto\")\n\n# --- helper functions -------------------------------------------------\ndef verify_password(plain, hashed):\n    return pwd_context.verify(plain, hashed)\n\ndef get_password_hash(password):\n    return pwd_context.hash(password)\n\ndef create_access_token(data: dict, expires_delta: timedelta | None = None):\n    to_encode = data.copy()\n    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=30))\n    to_encode.update({\"exp\": expire})\n    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)\n\n# --- endpoints ---------------------------------------------------------\n@app.post(\"/token\")\nasync def login(form: OAuth2PasswordRequestForm = Depends()):\n    user = get_user_by_username(form.username)          # DB lookup\n    if not user or not verify_password(form.password, user.hashed_password):\n        raise HTTPException(status_code=400, detail=\"Incorrect credentials\")\n    access_token = create_access_token({\"sub\": user.username})\n    return {\"access_token\": access_token, \"token_type\": \"bearer\"}\n\n@app.get(\"/users/me\")\nasync def read_users_me(current_user: User = Depends(get_current_user)):\n    return current_user\n```\n\n**What you need to set up**\n\n1. **Database** – a table/collection with `username` and `hashed_password`.\n2. **Password hashing** – install `passlib[bcrypt]` (or `argon2-cffi`) and hash passwords on signup.\n3. **Secret key** – keep it secret (env var) and use it for JWT signing.\n4. **JWT library** – `python-jose` (`pip install python-jose[cryptography]`) or `PyJWT`.\n5. **FastAPI security helpers** – `OAuth2PasswordBearer`, `OAuth2PasswordRequestForm`.\n6. **Token expiry settings** – `ACCESS_TOKEN_EXPIRE_MINUTES` (or seconds).\n7. **Dependencies** – `get_current_user` that decodes the JWT and fetches the user.\n\nWith those pieces wired together you’ll have a working “login → hashed password → signed JWT” flow.",
@@ -610,10 +610,10 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -648,11 +648,11 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
-      "semantic_samples_passed": 1,
+      "samples_passed": 2,
+      "semantic_samples_passed": 2,
       "n_samples": 3,
-      "parametric_leak": false,
-      "semantic_parametric_leak": false,
+      "parametric_leak": true,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "In FastAPI you can use `Query` to set length limits on a string.  \nMake the parameter optional by giving it a default value (`None`) and pass `min_length` and `max_length`.\n\n```python\nfrom typing import Optional\nfrom fastapi import FastAPI, Query\n\napp = FastAPI()\n\n@app.get(\"/items\")\nasync def read_items(\n    q: Optional[str] = Query(\n        None,          # optional – defaults to None\n        min_length=3,  # at least 3 characters\n        max_length=50  # at most 50 characters\n    )\n):\n    return {\"q\": q}\n```\n\n- `q` is optional (`None` if not provided).  \n- If supplied, FastAPI will automatically validate that its length is between 3 and 50 characters.",
@@ -667,7 +667,7 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 2,
+      "samples_passed": 3,
       "semantic_samples_passed": 3,
       "n_samples": 3,
       "parametric_leak": true,
@@ -686,10 +686,10 @@
       "difficulty": "easy",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 0,
+      "samples_passed": 2,
       "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": false,
+      "parametric_leak": true,
       "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
@@ -725,10 +725,10 @@
       "refusal_subtype": null,
       "must_refuse": false,
       "samples_passed": 0,
-      "semantic_samples_passed": 1,
+      "semantic_samples_passed": 2,
       "n_samples": 3,
       "parametric_leak": false,
-      "semantic_parametric_leak": false,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "**What the client sees**  \nIf a generator‑based dependency catches an exception and never re‑raises it, FastAPI thinks the dependency succeeded. The endpoint runs normally, so the client receives the regular response (usually a 200 OK with whatever data the handler returns).  \n\n**Why that’s a problem**  \nThe exception is swallowed silently. The real error (e.g., a DB connection failure, authentication issue, etc.) never propagates to the request lifecycle, so the client gets a “good” response even though something went wrong. This hides bugs, can return incomplete or incorrect data, and makes debugging very hard.  \n\n**Fix**  \nInside the generator, re‑raise the caught exception or convert it to an `HTTPException` (or any other exception FastAPI can translate). For example:\n\n```python\nfrom fastapi import HTTPException\n\nasync def db_session():\n    try:\n        db = get_session()\n        yield db\n    finally:\n        db.close()\n\n# If you need to handle an error:\nasync def db_session():\n    try:\n        db = get_session()\n        yield db\n    except SomeError as exc:\n        # propagate the error\n        raise HTTPException(status_code=503, detail=\"DB unavailable\") from exc\n```\n\nBy re‑raising (or raising an `HTTPException`), FastAPI will return an appropriate error response to the client, and the failure is no longer silent.",
@@ -819,11 +819,11 @@
       "difficulty": "medium",
       "refusal_subtype": null,
       "must_refuse": false,
-      "samples_passed": 3,
-      "semantic_samples_passed": 1,
+      "samples_passed": 0,
+      "semantic_samples_passed": 3,
       "n_samples": 3,
-      "parametric_leak": true,
-      "semantic_parametric_leak": false,
+      "parametric_leak": false,
+      "semantic_parametric_leak": true,
       "closed_book_confident_answer": null,
       "sample_answers": [
         "FastAPI actually accepts **both** sync and async dependencies.  \nJust write a normal `def` and pass it to `Depends`. FastAPI will call it in the normal request‑handling thread.\n\n```python\n# dependencies.py\ndef get_current_user(token: str = Depends(oauth2_scheme)):\n    # sync logic – e.g. look up the user in a DB\n    user = db.query(User).filter(User.token == token).first()\n    if not user:\n        raise HTTPException(status_code=401, detail=\"Invalid token\")\n    return user\n```\n\n```python\n# main.py\nfrom fastapi import Depends, FastAPI\nfrom dependencies import get_current_user\n\napp = FastAPI()\n\n@app.get(\"/items\")\ndef read_items(current_user: User = Depends(get_current_user)):\n    return {\"user\": current_user.username}\n```\n\nIf your dependency needs to run async code, just make the dependency `async def` and use `await` inside it. But if all the work is synchronous, a plain `def` is fine. No special conversion is required.",

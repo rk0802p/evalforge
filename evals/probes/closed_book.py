@@ -273,7 +273,10 @@ def run_closed_book_probe(
 
             if not ex.must_refuse and judge_client is not None:
                 facts_sig = hashlib.sha256(
-                    json.dumps(ex.required_facts, ensure_ascii=False).encode("utf-8")
+                    json.dumps(
+                        [fs.model_dump() for fs in ex.fact_specs()],
+                        ensure_ascii=False,
+                    ).encode("utf-8")
                 ).hexdigest()[:8]
                 judge_key = f"{ex.id}::judge_{judge_slug}_{facts_sig}_{sample_idx}"
                 with cache_lock:
