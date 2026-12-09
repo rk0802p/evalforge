@@ -84,7 +84,7 @@ class OpenAICompatibleEmbedder:
         base_url: str | None = None,
         api_key_env: str | None = None,
         cache_dir: Path | None = Path(".cache/embeddings"),
-        batch_size: int = 32,
+        batch_size: int = 64,
         timeout: float = 60.0,
         max_retries: int = 8,
         backoff_base: float = 5.0,

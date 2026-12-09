@@ -104,3 +104,15 @@ def test_openai_compatible_embedder_caches_and_l2_normalizes(
     v2 = embedder2.embed(["alpha", "beta"])
     assert calls == 1
     assert np.allclose(v1, v2, atol=1e-6)
+
+    # Batching: 5 new texts with batch_size=2 + 1 cached text -> 3 HTTP calls (not 6)
+    embedder3 = OpenAICompatibleEmbedder(
+        provider="gemini",
+        model="models/gemini-embedding-001",
+        cache_dir=tmp_path,
+        batch_size=2,
+    )
+    embedder3._client = httpx.Client(transport=httpx.MockTransport(handler))
+    v3 = embedder3.embed(["alpha", "t1", "t2", "t3", "t4", "t5"])
+    assert calls == 4  # 1 prior + ceil(5 / 2) = 4
+    assert v3.shape == (6, 3)
