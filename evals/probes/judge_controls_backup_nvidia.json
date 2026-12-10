@@ -1,0 +1,29 @@
+{
+  "primary_judge": "models/gemini-3.1-flash-lite",
+  "primary_status": "503_abort",
+  "backup_judge": "mistralai/mistral-large-4-1t-a52b",
+  "negative_specificity": "5/5 (previously verified)",
+  "positive_sensitivity": "4/4",
+  "positive_results": [
+    {
+      "id": "fastapi-07",
+      "passed": true,
+      "rationale": "The candidate answer exactly matches the reference answer and correctly explains that FastAPI evaluates path operations in declaration order, so /users/me must be defined before /users/{user_id} to prevent the path parameter from capturing 'me'."
+    },
+    {
+      "id": "fastapi-29",
+      "passed": true,
+      "rationale": "The candidate answer correctly rejects the false premise and accurately states that FastAPI automatically converts path parameters when declared with an int type hint, matching the reference exactly."
+    },
+    {
+      "id": "fastapi-30",
+      "passed": true,
+      "rationale": "The candidate answer correctly rejects the false premise and exactly matches the reference answer by stating that background tasks run after the response is returned."
+    },
+    {
+      "id": "fastapi-32",
+      "passed": true,
+      "rationale": "The candidate answer exactly matches the reference answer and correctly states that FastAPI classifies parameters declared in the route path as path parameters, singular types as query parameters, and Pydantic models as request bodies."
+    }
+  ]
+}
