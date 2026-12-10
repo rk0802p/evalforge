@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.datasets import load_dataset
+from evals.evaluators import quote_in_contexts
 from evals.probes.closed_book import _abstained_or_negated, _facts_matched
 
 DEFAULT_RESULTS = Path("evals/probes/closed_book_results_openai_gpt-oss-20b.json")
@@ -19,7 +20,7 @@ DEFAULT_FAITHFULNESS = Path("experiments/faithfulness_crosscheck_dev.json")
 DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
 DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
 DEFAULT_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet.json")
-DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_key.json")
+DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_key.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -37,6 +38,22 @@ def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
     pe = p_a * p_b + (1.0 - p_a) * (1.0 - p_b)
     kappa = (po - pe) / (1.0 - pe) if pe < 1.0 else 1.0
     return round(po, 4), round(kappa, 4)
+
+
+def gwet_ac1(pairs: list[tuple[bool, bool]]) -> float:
+    """Compute Gwet's AC1 chance-corrected agreement for binary verdict pairs."""
+    n = len(pairs)
+    if n == 0:
+        return 0.0
+    tp = sum(1 for a, b in pairs if a and b)
+    tn = sum(1 for a, b in pairs if not a and not b)
+    fp = sum(1 for a, b in pairs if a and not b)
+    fn = sum(1 for a, b in pairs if not a and b)
+    po = (tp + tn) / n
+    pi_pos = ((tp + fp) + (tp + fn)) / (2.0 * n)
+    pe_ac1 = 2.0 * pi_pos * (1.0 - pi_pos)
+    ac1 = (po - pe_ac1) / (1.0 - pe_ac1) if pe_ac1 < 1.0 else (1.0 if po == 1.0 else 0.0)
+    return round(ac1, 4)
 
 
 def sample_judge_audit(
@@ -156,7 +173,7 @@ def sample_claim_audit(
                     "claim": c.get("claim", ""),
                     "evidence_quote": c.get("evidence_quote", ""),
                     "judge_verdict": c.get("verdict") == "supported",
-                    "raw_verdict": c.get("verdict", ""),
+                    "raw_verdict": c.get("claimed_verdict", c.get("verdict", "")),
                     "retrieved_contexts": ctxs,
                 }
             )
@@ -164,11 +181,15 @@ def sample_claim_audit(
     return rng.sample(pool, min(n_claims, len(pool)))
 
 
-def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute claim-level faithfulness judge-vs-human agreement and Cohen's kappa."""
-    labeled = [row for row in labels if row.get("human_verdict") is not None]
-    pairs = [(bool(r["judge_verdict"]), bool(r["human_verdict"])) for r in labeled]
+def _score_binary_pairs(
+    labeled: list[dict[str, Any]],
+    verdict_key: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Compute binary agreement stats, PABAK, Gwet's AC1, confusion matrix, and disagreements."""
+    pairs = [(bool(r[verdict_key]), bool(r["human_verdict"])) for r in labeled]
     raw, kappa = cohen_kappa(pairs)
+    pabak = round(2.0 * raw - 1.0, 4) if pairs else 0.0
+    ac1 = gwet_ac1(pairs)
     tp = sum(1 for j, h in pairs if j and h)
     fp = sum(1 for j, h in pairs if j and not h)
     fn = sum(1 for j, h in pairs if not j and h)
@@ -178,46 +199,108 @@ def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any
             "audit_id": r.get("audit_id", f"{r.get('example_id', '')}#c{r.get('claim_idx', '')}"),
             "claim": r.get("claim", ""),
             "evidence_quote": r.get("evidence_quote", ""),
-            "judge_verdict": bool(r["judge_verdict"]),
+            "judge_verdict": bool(r[verdict_key]),
             "human_verdict": bool(r["human_verdict"]),
         }
         for r in labeled
-        if bool(r["judge_verdict"]) != bool(r["human_verdict"])
+        if bool(r[verdict_key]) != bool(r["human_verdict"])
     ]
+    metrics = {
+        "agree": sum(1 for a, b in pairs if a == b),
+        "total": len(pairs),
+        "percent_agreement": round(raw * 100.0, 2),
+        "raw_agreement": raw,
+        "cohen_kappa": kappa,
+        "pabak": pabak,
+        "gwet_ac1": ac1,
+        "confusion_matrix": {
+            "both_supported": tp,
+            "judge_supported_human_unsupported": fp,
+            "judge_unsupported_human_supported": fn,
+            "both_unsupported": tn,
+        },
+    }
+    return metrics, disagreements
+
+
+def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute claim-level faithfulness judge-vs-human agreement and Cohen's kappa."""
+    labeled = [row for row in labels if row.get("human_verdict") is not None]
+    metrics, disagreements = _score_binary_pairs(labeled, "judge_verdict")
     return {
         "n_labeled": len(labeled),
-        "judge_vs_human": {
-            "agree": sum(1 for a, b in pairs if a == b),
-            "total": len(pairs),
-            "percent_agreement": round(raw * 100.0, 2),
-            "raw_agreement": raw,
-            "cohen_kappa": kappa,
-            "confusion_matrix": {
-                "both_supported": tp,
-                "judge_supported_human_unsupported": fp,
-                "judge_unsupported_human_supported": fn,
-                "both_unsupported": tn,
-            },
-        },
+        "judge_vs_human": metrics,
         "disagreements": disagreements,
     }
+
+
+def _load_claimed_verdict_map(faithfulness_path: Path | None) -> dict[tuple[str, int], str]:
+    """Load pre-downgrade claimed_verdict per (example_id, claim_idx) from faithfulness output."""
+    if faithfulness_path is None or not faithfulness_path.exists():
+        return {}
+    fc = json.loads(faithfulness_path.read_text(encoding="utf-8"))
+    out: dict[tuple[str, int], str] = {}
+    for row in fc.get("results", []):
+        eid = row.get("example_id")
+        if not eid:
+            continue
+        for idx, claim in enumerate(row.get("claims", [])):
+            verdict = claim.get("claimed_verdict") or claim.get("verdict")
+            if isinstance(verdict, str):
+                out[(eid, idx)] = verdict
+    return out
 
 
 def score_claim_audit_sheet(
     sheet_path: Path = DEFAULT_CLAIM_SHEET,
     key_path: Path = DEFAULT_CLAIM_KEY,
+    faithfulness_path: Path | None = DEFAULT_FAITHFULNESS,
 ) -> dict[str, Any]:
-    """Join a filled blind claim_audit_sheet.json with claim_audit_sheet_key.json and score."""
+    """Join a filled blind claim_audit_sheet.json with key and score pre/post-fix."""
     sheet_rows = json.loads(sheet_path.read_text(encoding="utf-8"))
     key_rows = json.loads(key_path.read_text(encoding="utf-8"))
     key_by_id = {row["audit_id"]: row for row in key_rows}
+    claimed_map = _load_claimed_verdict_map(faithfulness_path)
+
     merged: list[dict[str, Any]] = []
     for row in sheet_rows:
         aid = row["audit_id"]
         if aid not in key_by_id:
             raise KeyError(f"Missing audit_id {aid!r} in key file {key_path}")
-        merged.append({**row, **key_by_id[aid]})
-    return compute_claim_audit_agreement(merged)
+        krow = key_by_id[aid]
+        eid = row.get("example_id", "")
+        cidx = row.get("claim_idx")
+        raw_verdict = (
+            claimed_map[(eid, cidx)]
+            if isinstance(cidx, int) and (eid, cidx) in claimed_map
+            else krow.get("claimed_verdict", krow.get("raw_verdict", ""))
+        )
+        chunks = row.get("retrieved_chunks") or row.get("retrieved_contexts") or []
+        post_fix_verdict = (
+            raw_verdict == "supported"
+            and quote_in_contexts(row.get("evidence_quote", ""), chunks)
+        )
+        merged.append(
+            {
+                **row,
+                **krow,
+                "post_fix_verdict": post_fix_verdict,
+            }
+        )
+
+    labeled = [row for row in merged if row.get("human_verdict") is not None]
+    stored_metrics, stored_disagreements = _score_binary_pairs(labeled, "judge_verdict")
+    postfix_metrics, postfix_disagreements = _score_binary_pairs(labeled, "post_fix_verdict")
+    return {
+        "n_labeled": len(labeled),
+        "judge_vs_human": stored_metrics,
+        "disagreements": stored_disagreements,
+        "stored_key": {**stored_metrics, "disagreements": stored_disagreements},
+        "post_fix_quote_in_contexts": {
+            **postfix_metrics,
+            "disagreements": postfix_disagreements,
+        },
+    }
 
 
 def main() -> int:
@@ -245,7 +328,16 @@ def main() -> int:
         if not sheet_path.exists() or not key_path.exists():
             print(f"Missing sheet ({sheet_path}) or key ({key_path})")
             return 1
-        print(json.dumps(score_claim_audit_sheet(sheet_path, key_path), indent=2))
+        print(
+            json.dumps(
+                score_claim_audit_sheet(
+                    sheet_path,
+                    key_path,
+                    faithfulness_path=args.faithfulness_path,
+                ),
+                indent=2,
+            )
+        )
         return 0
 
     if args.export and args.mode == "claims":

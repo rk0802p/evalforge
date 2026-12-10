@@ -822,26 +822,38 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
             [
                 {
                     "audit_id": "ex-1#c0",
+                    "example_id": "ex-1",
+                    "claim_idx": 0,
                     "claim": "c0",
-                    "evidence_quote": "q0",
+                    "evidence_quote": "quote zero",
+                    "retrieved_chunks": ["**quote** zero"],
                     "human_verdict": True,
                 },
                 {
                     "audit_id": "ex-1#c1",
+                    "example_id": "ex-1",
+                    "claim_idx": 1,
                     "claim": "c1",
-                    "evidence_quote": "q1",
+                    "evidence_quote": "quote one in chunk",
+                    "retrieved_chunks": ["quote one in chunk"],
                     "human_verdict": False,
                 },
                 {
                     "audit_id": "ex-2#c0",
+                    "example_id": "ex-2",
+                    "claim_idx": 0,
                     "claim": "c2",
                     "evidence_quote": "q2",
+                    "retrieved_chunks": ["other"],
                     "human_verdict": False,
                 },
                 {
                     "audit_id": "ex-2#c1",
+                    "example_id": "ex-2",
+                    "claim_idx": 1,
                     "claim": "c3",
                     "evidence_quote": "q3",
+                    "retrieved_chunks": ["q3"],
                     "human_verdict": None,
                 },
             ]
@@ -851,7 +863,11 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
     key_path.write_text(
         json.dumps(
             [
-                {"audit_id": "ex-1#c0", "judge_verdict": True, "raw_verdict": "supported"},
+                {
+                    "audit_id": "ex-1#c0",
+                    "judge_verdict": False,
+                    "raw_verdict": "supported",
+                },
                 {"audit_id": "ex-1#c1", "judge_verdict": True, "raw_verdict": "supported"},
                 {"audit_id": "ex-2#c0", "judge_verdict": False, "raw_verdict": "unsupported"},
                 {"audit_id": "ex-2#c1", "judge_verdict": True, "raw_verdict": "supported"},
@@ -860,20 +876,33 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
         encoding="utf-8",
     )
 
-    summary = score_claim_audit_sheet(sheet_path, key_path)
+    summary = score_claim_audit_sheet(sheet_path, key_path, faithfulness_path=None)
     assert summary["n_labeled"] == 3
     jvh = summary["judge_vs_human"]
-    assert jvh["agree"] == 2
+    assert jvh["agree"] == 1
     assert jvh["total"] == 3
-    assert jvh["percent_agreement"] == 66.67
+    assert jvh["percent_agreement"] == 33.33
+    assert jvh["pabak"] == pytest.approx(2.0 * jvh["raw_agreement"] - 1.0, abs=1e-4)
+    assert "gwet_ac1" in jvh
     assert jvh["confusion_matrix"] == {
+        "both_supported": 0,
+        "judge_supported_human_unsupported": 1,
+        "judge_unsupported_human_supported": 1,
+        "both_unsupported": 1,
+    }
+    assert len(summary["disagreements"]) == 2
+
+    postfix = summary["post_fix_quote_in_contexts"]
+    assert postfix["agree"] == 2
+    assert postfix["percent_agreement"] == 66.67
+    assert postfix["confusion_matrix"] == {
         "both_supported": 1,
         "judge_supported_human_unsupported": 1,
         "judge_unsupported_human_supported": 0,
         "both_unsupported": 1,
     }
-    assert len(summary["disagreements"]) == 1
-    assert summary["disagreements"][0]["audit_id"] == "ex-1#c1"
+    assert len(postfix["disagreements"]) == 1
+    assert postfix["disagreements"][0]["audit_id"] == "ex-1#c1"
 
 
 def test_page_level_recall_and_context_support() -> None:

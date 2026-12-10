@@ -1,0 +1,215 @@
+{
+  "n_labeled": 30,
+  "judge_vs_human": {
+    "agree": 20,
+    "total": 30,
+    "percent_agreement": 66.67,
+    "raw_agreement": 0.6667,
+    "cohen_kappa": 0.0196,
+    "pabak": 0.3334,
+    "gwet_ac1": 0.5098,
+    "confusion_matrix": {
+      "both_supported": 19,
+      "judge_supported_human_unsupported": 2,
+      "judge_unsupported_human_supported": 8,
+      "both_unsupported": 1
+    }
+  },
+  "disagreements": [
+    {
+      "audit_id": "fastapi-34#c9",
+      "claim": "The key pieces include an expiration setting.",
+      "evidence_quote": "That way, you can create a token with an expiration of, let's say, 1 week.",
+      "judge_verdict": true,
+      "human_verdict": false
+    },
+    {
+      "audit_id": "fastapi-09#c0",
+      "claim": "FastAPI calls the shared sub-dependency only once per request",
+      "evidence_quote": "FastAPI will know to call that sub-dependency only once per request.",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-37#c3",
+      "claim": "The route accepts an item parameter of type Item in the request body.",
+      "evidence_quote": "function parameters that are declared to be Pydantic models should be taken from the request body",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-16#c3",
+      "claim": "Use a tool like Celery for heavy, long\u2011running work.",
+      "evidence_quote": "If you need to perform heavy background computation and you don't necessarily need it to be run by the same process... you might benefit from using other bigger tools like Celery",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-09#c3",
+      "claim": "Disabling caching forces the sub-dependency to run again for each dependant",
+      "evidence_quote": "in an advanced scenario where you know you need the dependency to be called at every step (possibly multiple times) in the same request instead of using the \"cached\" value, you can set the parameter `use_cache=False` when using `Depends`",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-40#c0",
+      "claim": "Use an Annotated type with Query to declare the query parameter.",
+      "evidence_quote": "Add Query to Annotated in the q parameter",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-15#c3",
+      "claim": "The OAuth2PasswordRequestForm dependency reads the username and password from the form data.",
+      "evidence_quote": "",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-16#c1",
+      "claim": "Examples of tasks for BackgroundTasks include sending an email or logging.",
+      "evidence_quote": "small background tasks (like sending an email notification)",
+      "judge_verdict": true,
+      "human_verdict": false
+    },
+    {
+      "audit_id": "fastapi-33#c1",
+      "claim": "OAuth2PasswordBearer tells FastAPI the app uses OAuth2 and registers the scheme in OpenAPI.",
+      "evidence_quote": "OAuth2PasswordBearer makes FastAPI know that it is a security scheme. So it is added that way to OpenAPI.",
+      "judge_verdict": false,
+      "human_verdict": true
+    },
+    {
+      "audit_id": "fastapi-29#c0",
+      "claim": "Declaring the parameter's type as an int in the function signature instructs FastAPI to automatically parse the string from the URL into an int.",
+      "evidence_quote": "FastAPI gives you automatic request \"parsing\".",
+      "judge_verdict": false,
+      "human_verdict": true
+    }
+  ],
+  "stored_key": {
+    "agree": 20,
+    "total": 30,
+    "percent_agreement": 66.67,
+    "raw_agreement": 0.6667,
+    "cohen_kappa": 0.0196,
+    "pabak": 0.3334,
+    "gwet_ac1": 0.5098,
+    "confusion_matrix": {
+      "both_supported": 19,
+      "judge_supported_human_unsupported": 2,
+      "judge_unsupported_human_supported": 8,
+      "both_unsupported": 1
+    },
+    "disagreements": [
+      {
+        "audit_id": "fastapi-34#c9",
+        "claim": "The key pieces include an expiration setting.",
+        "evidence_quote": "That way, you can create a token with an expiration of, let's say, 1 week.",
+        "judge_verdict": true,
+        "human_verdict": false
+      },
+      {
+        "audit_id": "fastapi-09#c0",
+        "claim": "FastAPI calls the shared sub-dependency only once per request",
+        "evidence_quote": "FastAPI will know to call that sub-dependency only once per request.",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-37#c3",
+        "claim": "The route accepts an item parameter of type Item in the request body.",
+        "evidence_quote": "function parameters that are declared to be Pydantic models should be taken from the request body",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-16#c3",
+        "claim": "Use a tool like Celery for heavy, long\u2011running work.",
+        "evidence_quote": "If you need to perform heavy background computation and you don't necessarily need it to be run by the same process... you might benefit from using other bigger tools like Celery",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-09#c3",
+        "claim": "Disabling caching forces the sub-dependency to run again for each dependant",
+        "evidence_quote": "in an advanced scenario where you know you need the dependency to be called at every step (possibly multiple times) in the same request instead of using the \"cached\" value, you can set the parameter `use_cache=False` when using `Depends`",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-40#c0",
+        "claim": "Use an Annotated type with Query to declare the query parameter.",
+        "evidence_quote": "Add Query to Annotated in the q parameter",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-15#c3",
+        "claim": "The OAuth2PasswordRequestForm dependency reads the username and password from the form data.",
+        "evidence_quote": "",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-16#c1",
+        "claim": "Examples of tasks for BackgroundTasks include sending an email or logging.",
+        "evidence_quote": "small background tasks (like sending an email notification)",
+        "judge_verdict": true,
+        "human_verdict": false
+      },
+      {
+        "audit_id": "fastapi-33#c1",
+        "claim": "OAuth2PasswordBearer tells FastAPI the app uses OAuth2 and registers the scheme in OpenAPI.",
+        "evidence_quote": "OAuth2PasswordBearer makes FastAPI know that it is a security scheme. So it is added that way to OpenAPI.",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-29#c0",
+        "claim": "Declaring the parameter's type as an int in the function signature instructs FastAPI to automatically parse the string from the URL into an int.",
+        "evidence_quote": "FastAPI gives you automatic request \"parsing\".",
+        "judge_verdict": false,
+        "human_verdict": true
+      }
+    ]
+  },
+  "post_fix_quote_in_contexts": {
+    "agree": 27,
+    "total": 30,
+    "percent_agreement": 90.0,
+    "raw_agreement": 0.9,
+    "cohen_kappa": 0.3478,
+    "pabak": 0.8,
+    "gwet_ac1": 0.882,
+    "confusion_matrix": {
+      "both_supported": 26,
+      "judge_supported_human_unsupported": 2,
+      "judge_unsupported_human_supported": 1,
+      "both_unsupported": 1
+    },
+    "disagreements": [
+      {
+        "audit_id": "fastapi-34#c9",
+        "claim": "The key pieces include an expiration setting.",
+        "evidence_quote": "That way, you can create a token with an expiration of, let's say, 1 week.",
+        "judge_verdict": true,
+        "human_verdict": false
+      },
+      {
+        "audit_id": "fastapi-15#c3",
+        "claim": "The OAuth2PasswordRequestForm dependency reads the username and password from the form data.",
+        "evidence_quote": "",
+        "judge_verdict": false,
+        "human_verdict": true
+      },
+      {
+        "audit_id": "fastapi-16#c1",
+        "claim": "Examples of tasks for BackgroundTasks include sending an email or logging.",
+        "evidence_quote": "small background tasks (like sending an email notification)",
+        "judge_verdict": true,
+        "human_verdict": false
+      }
+    ]
+  }
+}

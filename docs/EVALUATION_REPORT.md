@@ -64,7 +64,14 @@
   - Pre-normalization snapshot: `ours_mean=0.6755`, `ragas_mean=0.8561`, `Spearman rho=0.6201` (`95% CI [0.2678, 0.8329]`, `p=0.0021`).
   - Post-normalization fix (`docs/EVALUATOR_LOG.md`): `Spearman rho=0.7851` (`n=22`) and `0.5808` on non-tied rows (`n=10`, `p=0.078307`).
 - **Judge Controls (`evals/probes/judge_controls_backup_nvidia.json`):** `models/gemini-3.1-flash-lite` aborted on `503`; backup `nvidia / mistralai/mistral-large-4-1t-a52b` achieved **`5/5` specificity (`100%`)** on `tests/negative_controls.json` and **`4/4` sensitivity (`100%`)** on positive reference controls.
-- **30-Claim Blind Human Audit (`evals/probes/claim_audit_sheet.json`):** **`0/30` pending** human labels. Run `python -m evals.judge_audit --mode claims --score` once labeled to record human-vs-judge agreement and Cohen's kappa.
+- **30-Claim Blind Human Audit (`evals/probes/claim_audit_sheet.json`, `evals/probes/claim_audit_results.json`):** `30/30` human labels scored (`27` supported, `3` unsupported). Blind human labels independently validated the `quote_in_contexts` normalization fix — all `7` claims recovered from pre-fix strict-substring downgrades (`fastapi-09#c0, -09#c3, -16#c3, -29#c0, -33#c1, -37#c3, -40#c0`) were labeled `human_verdict=true`:
+
+  | Evaluator Variant | Agree | `% Agree` | Cohen's $\kappa$ | PABAK | Gwet's AC1 | Confusion `(TP, FP, FN, TN)` |
+  |---|---|---|---|---|---|---|
+  | Stored key (pre-fix `quote_in_contexts`) | `20/30` | `66.67%` | `0.0196` | `0.3334` | `0.5098` | `(19, 2, 8, 1)` |
+  | Post-fix `quote_in_contexts` (`0` API calls) | `27/30` | `90.00%` | `0.3478` | `0.8000` | `0.8820` | `(26, 2, 1, 1)` |
+
+  *(Remaining `3` post-fix disagreements: `fastapi-34#c9` and `fastapi-16#c1` where the LLM judge over-credited unsupported additions — e.g. `"or logging"` when chunks only showed writing to `log.txt`, and an `"expiration setting"` when chunks only mentioned token expiration — plus `fastapi-15#c3`, where `OAuth2PasswordRequestForm` reading form data was implicit rather than verbatim.)*
 
 ---
 
