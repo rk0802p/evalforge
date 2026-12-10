@@ -29,3 +29,5 @@
 - **Gate:** Mean `recall@5` gain `>= +0.05` over dense AND `<= 1` single-hop regression.
 - **Result:** **FAIL** — Dense `recall@5 = 0.7174`, RRF `recall@5 = 0.5652`, mean gain `= -0.1522` (`95% paired bootstrap CI = [-0.3043, -0.0217]`), `3` single-hop regressions (`fastapi-02`, `fastapi-29`, `fastapi-39`), `0` gains (`fastapi-15` also dropped `1.0 -> 0.5`).
 - **Per-category `recall@5` (Dense -> RRF):** `adversarial` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `ambiguous` (`n=3`): `0.1667 -> 0.1667` (`+0.0000`); `code_formatting` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `factual_lookup` (`n=7`): `0.8571 -> 0.7143` (`-0.1429`); `multi_hop` (`n=4`): `0.7500 -> 0.6250` (`-0.1250`); `synthesis_long_context` (`n=3`): `0.3333 -> 0.3333` (`+0.0000`).
+
+> **Status: Retrieval tuning on `dev` is CLOSED.** Frozen baseline remains `semantic(800)` + `models/gemini-embedding-2` (`k=5`, `section_recall@5 = 0.7174`, `page_recall@5 = 0.8768`, `context_support = 20/23 = 0.8696`).

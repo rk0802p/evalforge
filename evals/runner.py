@@ -24,6 +24,7 @@ from evals.evaluators import (
     SchemaCitationEvaluator,
     SecretPIIEvaluator,
     compute_latency_percentiles,
+    match_fact_spec,
     resolve_answer_passed,
 )
 from evals.schema import EvalExample, ScoreMode, Split
@@ -41,6 +42,8 @@ class ExampleRunResult(BaseModel):
     retrieved_contexts: list[str] = Field(default_factory=list)
     schema_valid: bool = True
     answer_passed: bool | None = None
+    page_recall_at_5: float | None = None
+    context_support: bool | None = None
     scores: list[EvalScore]
     latency_ms: float
     retry_count: int = 0
@@ -114,6 +117,8 @@ def run_evaluation(
     total_backoff_ms = 0.0
     total_in = 0
     total_out = 0
+    page_recalls: list[float] = []
+    context_supports: list[bool] = []
 
     for example in examples:
         rag_result = pipeline.answer(example.question)
@@ -165,6 +170,26 @@ def run_evaluation(
             fact_passed=fact_passed_val,
             judge_passed=None,
         )
+        page_recall_val: float | None = None
+        ctx_support_val: bool | None = None
+        if not example.must_refuse:
+            gold_pages = {sid.split("#", 1)[0] for sid in example.gold_section_ids}
+            if gold_pages:
+                seen_pages: list[str] = []
+                for item in rag_result.retrieved_chunks:
+                    for sid in item.chunk.section_ids:
+                        p = sid.split("#", 1)[0]
+                        if p not in seen_pages:
+                            seen_pages.append(p)
+                page_recall_val = round(
+                    len(gold_pages & set(seen_pages[:5])) / len(gold_pages), 4
+                )
+                page_recalls.append(page_recall_val)
+            specs = example.fact_specs()
+            if specs:
+                combined_ctx = "\n\n".join(c.chunk.text for c in rag_result.retrieved_chunks)
+                ctx_support_val = all(match_fact_spec(combined_ctx, fs)[0] for fs in specs)
+                context_supports.append(ctx_support_val)
         latencies.append(rag_result.latency_ms)
         total_retries += rag_result.retry_count
         total_backoff_ms += rag_result.backoff_wait_ms
@@ -183,6 +208,8 @@ def run_evaluation(
                 retrieved_contexts=[item.chunk.text for item in rag_result.retrieved_chunks],
                 schema_valid=rag_result.schema_valid,
                 answer_passed=answer_passed,
+                page_recall_at_5=page_recall_val,
+                context_support=ctx_support_val,
                 scores=scores,
                 latency_ms=rag_result.latency_ms,
                 retry_count=rag_result.retry_count,
@@ -212,6 +239,12 @@ def run_evaluation(
     if answerable_false_refusals:
         summary["false_refusal_rate"] = round(
             sum(1 for fr in answerable_false_refusals if fr) / len(answerable_false_refusals), 4
+        )
+    if page_recalls:
+        summary["page_recall@5"] = round(sum(page_recalls) / len(page_recalls), 4)
+    if context_supports:
+        summary["context_support_rate"] = round(
+            sum(1 for cs in context_supports if cs) / len(context_supports), 4
         )
     summary["schema_invalid_json_count"] = float(schema_invalid_json)
     summary["schema_empty_answer_count"] = float(schema_empty_answer)

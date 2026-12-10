@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.corpus import DEFAULT_DOCS_DIR, chunk_corpus
 from app.vector_store import FAISSVectorStore, RetrievedChunk, create_embedder
 from evals.datasets import load_dataset
+from evals.evaluators import match_fact_spec
 from evals.runner import enforce_split_guard
 from evals.schema import EvalExample, Split
 
@@ -44,6 +45,8 @@ class RetrievalReport(BaseModel):
     must_refuse_count: int
     metrics: dict[str, BootstrapCI] = Field(default_factory=dict)
     per_example_recall5: dict[str, float] = Field(default_factory=dict)
+    per_example_page_recall5: dict[str, float] = Field(default_factory=dict)
+    per_example_context_support: dict[str, bool] = Field(default_factory=dict)
     per_example_recall_budget: dict[str, float] = Field(default_factory=dict)
     per_example_mrr5: dict[str, float] = Field(default_factory=dict)
     per_example_ndcg5: dict[str, float] = Field(default_factory=dict)
@@ -62,6 +65,46 @@ def ranked_unique_section_ids(hits: list[RetrievedChunk]) -> list[str]:
                 seen.add(sid)
                 ordered.append(sid)
     return ordered
+
+
+def ranked_unique_page_ids(hits: list[RetrievedChunk]) -> list[str]:
+    """Map ranked chunks to page paths (stripping #section), deduplicated by first occurrence."""
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for hit in hits:
+        for sid in hit.chunk.section_ids:
+            page = sid.split("#", 1)[0]
+            if page not in seen:
+                seen.add(page)
+                ordered.append(page)
+    return ordered
+
+
+def compute_page_recall_at_k(
+    ranked_pages: list[str],
+    gold_sids: list[str],
+    k: int = 5,
+) -> float:
+    """Compute page-level recall@k against deduplicated gold pages."""
+    gold_pages = {sid.split("#", 1)[0] for sid in gold_sids}
+    if not gold_pages or k <= 0:
+        return 0.0
+    top_k_pages = set(ranked_pages[:k])
+    return len(gold_pages & top_k_pages) / len(gold_pages)
+
+
+def compute_context_support(
+    example: EvalExample,
+    retrieved_texts: list[str],
+) -> bool | None:
+    """Return True iff all 1.1.1 fact groups match within the retrieved chunk texts."""
+    if example.must_refuse:
+        return None
+    specs = example.fact_specs()
+    if not specs:
+        return None
+    combined = "\n\n".join(retrieved_texts)
+    return all(match_fact_spec(combined, fs)[0] for fs in specs)
 
 
 def compute_retrieval_metrics_for_example(
@@ -180,6 +223,8 @@ def evaluate_retrieval(
     cat_metrics: dict[str, dict[str, list[float]]] = {}
     cat_gold_counts: dict[str, tuple[int, int]] = {}
     per_ex_r5: dict[str, float] = {}
+    per_ex_page_r5: dict[str, float] = {}
+    per_ex_ctx_sup: dict[str, bool] = {}
     per_ex_budget: dict[str, float] = {}
     per_ex_mrr5: dict[str, float] = {}
     per_ex_ndcg5: dict[str, float] = {}
@@ -194,8 +239,17 @@ def evaluate_retrieval(
             continue
         sim_answerable.append(top1_score)
         ranked_sids = ranked_unique_section_ids(hits)
+        ranked_pages = ranked_unique_page_ids(hits)
+        page_r5 = compute_page_recall_at_k(ranked_pages, ex.gold_section_ids, k=5)
+        per_ex_page_r5[ex.id] = page_r5
+        per_metric.setdefault("page_recall@5", []).append(page_r5)
+        ctx_sup = compute_context_support(ex, [h.chunk.text for h in hits[:5]])
+        if ctx_sup is not None:
+            per_ex_ctx_sup[ex.id] = ctx_sup
+            per_metric.setdefault("context_support", []).append(1.0 if ctx_sup else 0.0)
         cat = ex.category.value
         cat_bucket = cat_metrics.setdefault(cat, {})
+        cat_bucket.setdefault("page_recall@5", []).append(page_r5)
         gold_set = set(ex.gold_section_ids)
 
         # Fixed 3000-char context budget recall
@@ -243,6 +297,7 @@ def evaluate_retrieval(
             "recall@1": round(sum(buckets["recall@1"]) / n_cat, 4) if n_cat else 0.0,
             "recall@3": round(sum(buckets["recall@3"]) / n_cat, 4) if n_cat else 0.0,
             "recall@5": round(sum(buckets["recall@5"]) / n_cat, 4) if n_cat else 0.0,
+            "page_recall@5": round(sum(buckets["page_recall@5"]) / n_cat, 4) if n_cat else 0.0,
             "all_gold_hit@5": round(sum(buckets["all_gold_hit@5"]) / n_cat, 4) if n_cat else 0.0,
             "mrr@5": round(sum(buckets["mrr@5"]) / n_cat, 4) if n_cat else 0.0,
             "ndcg@5": round(sum(buckets["ndcg@5"]) / n_cat, 4) if n_cat else 0.0,
@@ -269,6 +324,8 @@ def evaluate_retrieval(
         must_refuse_count=len(sim_refuse),
         metrics=metrics_ci,
         per_example_recall5=per_ex_r5,
+        per_example_page_recall5=per_ex_page_r5,
+        per_example_context_support=per_ex_ctx_sup,
         per_example_recall_budget=per_ex_budget,
         per_example_mrr5=per_ex_mrr5,
         per_example_ndcg5=per_ex_ndcg5,

@@ -191,6 +191,15 @@ def run_crosscheck(
     ours_vals = [float(r["ours"]) for r in scored]
     ragas_vals = [float(r["ragas"]) for r in scored]
     rho, pval, rho_lo, rho_hi = _bootstrap_spearman(ours_vals, ragas_vals)
+    non_tied = [
+        (o, g) for o, g in zip(ours_vals, ragas_vals, strict=True) if not (o == 1.0 and g == 1.0)
+    ]
+    if len(non_tied) >= 3:
+        nt_rho, nt_pval, nt_lo, nt_hi = _bootstrap_spearman(
+            [x[0] for x in non_tied], [x[1] for x in non_tied]
+        )
+    else:
+        nt_rho, nt_pval, nt_lo, nt_hi = 0.0, 1.0, 0.0, 0.0
 
     total_claimed_sup = sum(int(r.get("claimed_supported_count", 0)) for r in scored)
     total_down = sum(int(r.get("downgraded_count", 0)) for r in scored)
@@ -215,6 +224,10 @@ def run_crosscheck(
         "total_claimed_supported_claims": total_claimed_sup,
         "total_downgraded_claims": total_down,
         "unverifiable_quote_rate": unverif_rate,
+        "spearman_rho_non_tied": nt_rho,
+        "spearman_ci_95_non_tied": [nt_lo, nt_hi],
+        "spearman_pvalue_non_tied": nt_pval,
+        "n_non_tied": len(non_tied),
         "spearman_rho": rho,
         "spearman_ci_95": [rho_lo, rho_hi],
         "spearman_pvalue": pval,
@@ -243,13 +256,17 @@ def main() -> int:
     print(
         f"Dataset={res['dataset_version']} "
         f"Prompt={res['prompt_version']}({res['prompt_hash']}) | "
+        f"Judge={res['judge_model']} | "
         f"Scored={res['n_scored']} (Refusal N/A={res['n_refusal_na']}, "
         f"Errors={res['decomp_error_count']}) | "
         f"Ours={res['ours_mean']:.4f} | Ragas={res['ragas_mean']:.4f} | "
         f"Mean claims={res['mean_claim_count']} | "
         f"Unverifiable quote rate={res['total_downgraded_claims']}/"
         f"{res['total_claimed_supported_claims']} ({res['unverifiable_quote_rate']:.1%}) | "
-        f"Spearman rho={res['spearman_rho']} 95% CI={res['spearman_ci_95']} "
+        f"Headline non-tied Spearman rho={res['spearman_rho_non_tied']} "
+        f"(n={res['n_non_tied']}, 95% CI={res['spearman_ci_95_non_tied']}, "
+        f"p={res['spearman_pvalue_non_tied']}) | "
+        f"All-rows rho={res['spearman_rho']} 95% CI={res['spearman_ci_95']} "
         f"(p={res['spearman_pvalue']})"
     )
     print("\nPer-row table (all non-refusal):")

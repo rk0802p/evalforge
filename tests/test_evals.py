@@ -874,3 +874,62 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
     }
     assert len(summary["disagreements"]) == 1
     assert summary["disagreements"][0]["audit_id"] == "ex-1#c1"
+
+
+def test_page_level_recall_and_context_support() -> None:
+    from app.vector_store import DocumentChunk, RetrievedChunk
+    from evals.retrieval_eval import (
+        compute_context_support,
+        compute_page_recall_at_k,
+        ranked_unique_page_ids,
+    )
+    from evals.schema import Category, Difficulty, EvalExample, FactSpec, Split
+
+    hits = [
+        RetrievedChunk(
+            chunk=DocumentChunk(
+                chunk_id="c1",
+                text="Use BackgroundTasks to run tasks after returning a response.",
+                source="tutorial/background-tasks.md",
+                section_ids=["tutorial/background-tasks.md#dependency-injection"],
+            ),
+            score=0.9,
+        ),
+        RetrievedChunk(
+            chunk=DocumentChunk(
+                chunk_id="c2",
+                text="Another chunk on the same page.",
+                source="tutorial/background-tasks.md",
+                section_ids=["tutorial/background-tasks.md#background-tasks"],
+            ),
+            score=0.8,
+        ),
+    ]
+    pages = ranked_unique_page_ids(hits)
+    assert pages == ["tutorial/background-tasks.md"]
+    assert (
+        compute_page_recall_at_k(
+            pages, ["tutorial/background-tasks.md#using-backgroundtasks"], k=5
+        )
+        == 1.0
+    )
+
+    ex = EvalExample(
+        id="ex-ctx",
+        question="Q",
+        reference_answer="Use BackgroundTasks.",
+        expected_behavior="Explain BackgroundTasks.",
+        required_facts=[
+            FactSpec(canonical="BackgroundTasks", case_sensitive=True, word_boundary=True)
+        ],
+        gold_section_ids=["tutorial/background-tasks.md#using-backgroundtasks"],
+        category=Category.FACTUAL_LOOKUP,
+        difficulty=Difficulty.EASY,
+        must_refuse=False,
+        split=Split.DEV,
+        docs_commit="0124309edd2a59c8413716739e267c4f4e6e2d14",
+        created_by="test",
+        dataset_version="1.1.1",
+    )
+    assert compute_context_support(ex, [h.chunk.text for h in hits]) is True
+    assert compute_context_support(ex, ["unrelated text"]) is False
