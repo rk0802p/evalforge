@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import time
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -87,15 +89,23 @@ class RAGPipeline:
         """Retrieve context, render the versioned prompt, and query the LLM."""
         start = time.perf_counter()
         retrieved = self.vector_store.search(query, k=self.config.retriever_k)
-        context_block = "\n\n".join(
-            f"[{', '.join(item.chunk.section_ids) or item.chunk.chunk_id}]\n{item.chunk.text}"
-            for item in retrieved
-        )
+        context_parts: list[str] = []
+        for item in retrieved:
+            sids = item.chunk.section_ids or [item.chunk.chunk_id]
+            for sid in sids:
+                context_parts.append(f"[{sid}]\n{item.chunk.text}")
+        context_block = "\n\n".join(context_parts)
         prompt = self.prompt_template.format(context=context_block, query=query)
-        response = self.llm_client.generate(
-            prompt=prompt,
-            temperature=self.config.temperature,
-        )
+        gen_kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "temperature": self.config.temperature,
+        }
+        sig = inspect.signature(self.llm_client.generate)
+        if "seed" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            gen_kwargs["seed"] = self.config.seed
+        response = self.llm_client.generate(**gen_kwargs)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         parsed, schema_valid, schema_error = parse_rag_answer(response.content)
         return RAGResult(

@@ -15,4 +15,4 @@ test:
 check: lint typecheck test
 
 run-eval:
-	python -m evals.runner --config configs/default.yaml --dataset evals/datasets/fastapi_qa.jsonl
+	python -m evals.runner --config configs/default.yaml --dataset evals/datasets/fastapi_qa_dev.jsonl

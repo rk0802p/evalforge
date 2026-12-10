@@ -1,4 +1,4 @@
-"""Cross-check from-scratch faithfulness against Ragas==0.2.15 on dev examples."""
+"""Cross-check from-scratch faithfulness against Ragas==0.4.4 on dev examples."""
 
 from __future__ import annotations
 

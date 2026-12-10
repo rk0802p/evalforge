@@ -106,3 +106,44 @@ def test_openai_client_supports_provider_base_url_and_429_backoff(
     assert calls == 3
     assert res.content == "ok"
     assert res.provider == "groq"
+
+
+def test_openai_and_ollama_clients_forward_seed_when_provided() -> None:
+    openai_bodies: list[dict[str, object]] = []
+    ollama_bodies: list[dict[str, object]] = []
+
+    def openai_handler(request: httpx.Request) -> httpx.Response:
+        openai_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            },
+        )
+
+    def ollama_handler(request: httpx.Request) -> httpx.Response:
+        ollama_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={"message": {"content": "ok"}, "prompt_eval_count": 1, "eval_count": 1},
+        )
+
+    oai = OpenAIClient(
+        model="gpt-4o-mini",
+        api_key="k",
+        http_client=httpx.Client(transport=httpx.MockTransport(openai_handler)),
+    )
+    oai.generate("hi", seed=42)
+    oai.generate("hi")
+    assert openai_bodies[0]["seed"] == 42
+    assert "seed" not in openai_bodies[1]
+
+    oll = OllamaClient(
+        model="llama3.2",
+        http_client=httpx.Client(transport=httpx.MockTransport(ollama_handler)),
+    )
+    oll.generate("hi", seed=42)
+    oll.generate("hi")
+    assert ollama_bodies[0]["options"] == {"temperature": 0.0, "seed": 42}
+    assert ollama_bodies[1]["options"] == {"temperature": 0.0}

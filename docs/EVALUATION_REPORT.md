@@ -120,7 +120,7 @@ All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/
 ## 6. Limitations & Cost/Quota Envelope
 
 - **Small `test` Sample Size (`N=11`):** Wide Wilson 95% CIs (`answer_passed` `[0.3542, 0.8794]`, `must_refuse` `[0.3424, 1.0000]`) limit statistical power.
-- **Generator Variance:** Even at `temperature=0.0, seed=42`, `groq / openai/gpt-oss-20b` exhibited a `34.78%` (`8/23`) `answer_passed` flip rate and `27.59%` (`8/29`) exact-text stability across 3 `dev` runs.
+- **Generator Variance:** Even at `temperature=0.0`, `groq / openai/gpt-oss-20b` exhibited a `34.78%` (`8/23`) `answer_passed` flip rate and `27.59%` (`8/29`) exact-text stability across 3 `dev` runs (`seed` was recorded in config but not yet forwarded during those historical runs; API decoding remains non-deterministic even when `seed` is forwarded on supported providers).
 - **Upstream `503` Outage:** `models/gemini-3.1-flash-lite` returned `503 Service Unavailable` on single-shot probes (`2026-12-10`), leaving `test` faithfulness as `faithfulness_pending_gemini_503` and requiring backup judge `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness scoring.
 - **Per-Run Token & Cost Breakdown:**
   - `test` (`N=11`, `8a583dad5615`): `11,929` input + `1,498` output tokens, `0` retries (`0 ms` backoff), **`$0.001344`**, `p50=5110.28 ms`, `p95=8140.34 ms`.

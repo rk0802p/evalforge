@@ -157,6 +157,7 @@ class OpenAIClient:
         *,
         max_tokens: int | None = None,
         response_format: dict[str, Any] | None = None,
+        seed: int | None = None,
     ) -> LLMResponse:
         messages: list[dict[str, str]] = []
         if system:
@@ -175,6 +176,8 @@ class OpenAIClient:
             body["reasoning_effort"] = self.reasoning_effort
         if response_format is not None:
             body["response_format"] = response_format
+        if seed is not None:
+            body["seed"] = seed
 
         payload, retry_count, backoff_wait_ms = self._request_with_retry_meta(
             "POST",
@@ -267,11 +270,17 @@ class OllamaClient:
         prompt: str,
         system: str | None = None,
         temperature: float = 0.0,
+        *,
+        seed: int | None = None,
     ) -> LLMResponse:
         messages: list[dict[str, str]] = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
+
+        options: dict[str, Any] = {"temperature": temperature}
+        if seed is not None:
+            options["seed"] = seed
 
         response = self._client.post(
             f"{self.base_url}/api/chat",
@@ -279,7 +288,7 @@ class OllamaClient:
                 "model": self.model,
                 "messages": messages,
                 "stream": False,
-                "options": {"temperature": temperature},
+                "options": options,
             },
         )
         response.raise_for_status()

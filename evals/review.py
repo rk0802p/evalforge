@@ -19,7 +19,6 @@ DEFAULT_LOG_PATH = Path("evals/review_log.json")
 DEFAULT_DATASET_PATHS = (
     Path("evals/datasets/fastapi_qa_dev.jsonl"),
     Path("evals/datasets/fastapi_qa_test.jsonl"),
-    Path("evals/datasets/fastapi_qa_draft_34.jsonl"),
 )
 ReviewDecision = Literal["ok", "edit", "drop"]
 
@@ -206,7 +205,7 @@ def main() -> None:
         nargs="+",
         type=Path,
         default=None,
-        help="JSONL dataset files to review (defaults to dev + test + draft_34).",
+        help="JSONL dataset files to review (defaults to dev + test).",
     )
     parser.add_argument("--docs-dir", type=Path, default=DEFAULT_DOCS_DIR)
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG_PATH)

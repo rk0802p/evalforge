@@ -260,9 +260,11 @@ def run_evaluation(
     import hashlib
 
     now = datetime.now(UTC)
-    run_hash = config.run_hash(prompt_bytes, dataset_bytes)
+    norm_prompt_bytes = prompt_bytes.replace(b"\r\n", b"\n")
+    norm_dataset_bytes = dataset_bytes.replace(b"\r\n", b"\n")
+    run_hash = config.run_hash(norm_prompt_bytes, norm_dataset_bytes)
     ds_ver = examples[0].dataset_version if examples else "1.1.0"
-    prompt_hash = hashlib.sha256(prompt_bytes).hexdigest()[:12] if prompt_bytes else ""
+    prompt_hash = hashlib.sha256(norm_prompt_bytes).hexdigest()[:12] if norm_prompt_bytes else ""
     report = ExperimentReport(
         dataset_version=ds_ver,
         prompt_hash=prompt_hash,

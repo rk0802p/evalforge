@@ -245,3 +245,64 @@ def test_spearman_non_tied_hand_checked() -> None:
     res = compute_spearman_non_tied(ours, ragas)
     assert res["n_non_tied"] == 3
     assert abs(float(res["rho"]) - 0.5) < 1e-4
+
+
+def test_runner_lf_normalizes_crlf_before_run_hash(tmp_path: Path) -> None:
+    from app.chunker import chunk_text
+    from app.config import EvalConfig
+    from app.llm import LLMResponse
+    from app.rag import RAGPipeline
+    from app.vector_store import FAISSVectorStore
+    from evals.runner import run_evaluation
+
+    class StubClient:
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            return LLMResponse(content="422", model="stub-model", provider="stub")
+
+    cfg = EvalConfig(model="stub-model", prompt_version="v1", retriever_k=1)
+    store = FAISSVectorStore()
+    store.add(chunk_text("422 error", source="doc.md"))
+    pipeline = RAGPipeline(config=cfg, vector_store=store, llm_client=StubClient())
+    examples = [_make_example()]
+
+    prompt_lf = b"Context:\n{context}\nQuestion:\n{query}\n"
+    prompt_crlf = prompt_lf.replace(b"\n", b"\r\n")
+    ds_lf = b'{"id": "ex-1"}\n'
+    ds_crlf = ds_lf.replace(b"\n", b"\r\n")
+
+    rep_lf, _ = run_evaluation(
+        config=cfg,
+        examples=examples,
+        pipeline=pipeline,
+        evaluators=[],
+        dataset_path="dev.jsonl",
+        prompt_bytes=prompt_lf,
+        dataset_bytes=ds_lf,
+        experiments_dir=tmp_path / "lf",
+    )
+    rep_crlf, _ = run_evaluation(
+        config=cfg,
+        examples=examples,
+        pipeline=pipeline,
+        evaluators=[],
+        dataset_path="dev.jsonl",
+        prompt_bytes=prompt_crlf,
+        dataset_bytes=ds_crlf,
+        experiments_dir=tmp_path / "crlf",
+    )
+    assert rep_lf.run_hash == rep_crlf.run_hash
+    assert rep_lf.prompt_hash == rep_crlf.prompt_hash
+
+
+def test_review_default_datasets_exclude_retired_draft() -> None:
+    from evals.review import DEFAULT_DATASET_PATHS
+
+    names = [p.name for p in DEFAULT_DATASET_PATHS]
+    assert "fastapi_qa_draft_34.jsonl" not in names
+    assert "fastapi_qa_dev.jsonl" in names
+    assert "fastapi_qa_test.jsonl" in names

@@ -28,7 +28,7 @@ Reproducible, anti-leakage RAG Q&A evaluation pipeline over a pinned 25-page Fas
 ```bash
 python -m evals.validate                                  # Schema, grounding, and SHA-256 manifest gates
 python -m pytest                                          # Full unit & contract test suite
-python -m evals.runner --config configs/groq_dev_v3.yaml  # Guarded dev evaluation (test requires --allow-test)
+python -m evals.runner --config configs/groq_dev_v3.yaml  # Guarded dev evaluation (test requires --split test)
 python -m evals.judge_audit --mode claims --score         # Score 30-claim blind audit (pre/post-fix)
 ```
 
