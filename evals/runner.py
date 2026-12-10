@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.config import EvalConfig, estimate_cost_usd, load_config
 from app.corpus import DEFAULT_DOCS_DIR, chunk_corpus
-from app.llm import create_llm_client
+from app.llm import LLMClient, create_llm_client
 from app.rag import DEFAULT_PROMPTS_DIR, RAGPipeline
 from app.vector_store import FAISSVectorStore, create_embedder
 from evals.datasets import load_dataset
@@ -27,6 +27,8 @@ from evals.evaluators import (
     match_fact_spec,
     resolve_answer_passed,
 )
+from evals.faithfulness import score_faithfulness
+from evals.judge import PINNED_JUDGE_MODEL, PINNED_JUDGE_PROVIDER, AnswerJudgeEvaluator
 from evals.schema import EvalExample, ScoreMode, Split
 
 
@@ -44,6 +46,14 @@ class ExampleRunResult(BaseModel):
     answer_passed: bool | None = None
     page_recall_at_5: float | None = None
     context_support: bool | None = None
+    faithfulness_score: float | None = None
+    faithfulness_status: str | None = None
+    faithfulness_claims_count: int | None = None
+    faithfulness_supported_count: int | None = None
+    faithfulness_downgraded_count: int | None = None
+    judge_input_tokens: int = 0
+    judge_output_tokens: int = 0
+    judge_cost_usd: float = 0.0
     scores: list[EvalScore]
     latency_ms: float
     retry_count: int = 0
@@ -64,6 +74,8 @@ class ExperimentReport(BaseModel):
     test_split_warning: bool = False
     dataset_path: str
     timestamp_utc: str
+    judge_provider: str | None = None
+    judge_model: str | None = None
     summary: dict[str, float]
     results: list[ExampleRunResult]
 
@@ -89,6 +101,10 @@ def run_evaluation(
     prompt_bytes: bytes = b"",
     dataset_bytes: bytes = b"",
     experiments_dir: Path = Path("experiments"),
+    *,
+    faithfulness_client: LLMClient | None = None,
+    judge_provider: str | None = None,
+    judge_model: str | None = None,
 ) -> tuple[ExperimentReport, Path]:
     """Run the RAG pipeline on all examples, score outputs, and save JSON artifact."""
     test_warning = enforce_split_guard(examples, requested_split)
@@ -117,6 +133,15 @@ def run_evaluation(
     total_backoff_ms = 0.0
     total_in = 0
     total_out = 0
+    total_judge_in = 0
+    total_judge_out = 0
+    total_judge_cost = 0.0
+    eff_judge_provider = judge_provider or ""
+    eff_judge_model = judge_model or ""
+    answer_passed_vals: list[bool] = []
+    faithfulness_scores: list[float] = []
+    faithfulness_errors = 0
+    has_judge_evaluator = any(ev.name == "answer_judge" for ev in evaluators)
     page_recalls: list[float] = []
     context_supports: list[bool] = []
 
@@ -124,8 +149,25 @@ def run_evaluation(
         rag_result = pipeline.answer(example.question)
         scores = [ev.evaluate(example, rag_result) for ev in evaluators]
         fact_passed_val: bool | None = None
+        judge_passed_val: bool | None = None
+        ex_judge_in = 0
+        ex_judge_out = 0
+        ex_judge_cost = 0.0
         for s in scores:
             if s.metric == "latency_cost":
+                continue
+            if s.metric == "answer_judge":
+                if s.status == "scored":
+                    judge_passed_val = s.passed
+                if s.score is not None:
+                    metric_totals[s.metric].append(s.score)
+                ex_judge_in += int(s.metadata.get("input_tokens", 0))
+                ex_judge_out += int(s.metadata.get("output_tokens", 0))
+                ex_judge_cost += float(s.metadata.get("estimated_cost_usd", 0.0))
+                if not eff_judge_model and s.metadata.get("judge_model"):
+                    eff_judge_model = str(s.metadata["judge_model"])
+                if not eff_judge_provider and s.metadata.get("judge_provider"):
+                    eff_judge_provider = str(s.metadata["judge_provider"])
                 continue
             if s.metric == "fact_recall":
                 fact_passed_val = s.passed
@@ -168,8 +210,44 @@ def run_evaluation(
         answer_passed = resolve_answer_passed(
             example.score_mode,
             fact_passed=fact_passed_val,
-            judge_passed=None,
+            judge_passed=judge_passed_val,
         )
+        if not example.must_refuse and answer_passed is not None:
+            answer_passed_vals.append(answer_passed)
+
+        faith_score_val: float | None = None
+        faith_status_val: str | None = None
+        faith_claims_cnt: int | None = None
+        faith_supp_cnt: int | None = None
+        faith_dg_cnt: int | None = None
+        if faithfulness_client is not None:
+            f_res = score_faithfulness(
+                faithfulness_client,
+                example.question,
+                rag_result.answer,
+                [item.chunk.text for item in rag_result.retrieved_chunks],
+                refused=rag_result.refused,
+                example_id=example.id,
+            )
+            faith_score_val = f_res.score
+            faith_status_val = f_res.status
+            faith_claims_cnt = f_res.claim_count
+            faith_supp_cnt = f_res.supported_count
+            faith_dg_cnt = f_res.downgraded_count
+            ex_judge_in += f_res.input_tokens
+            ex_judge_out += f_res.output_tokens
+            if eff_judge_model:
+                ex_judge_cost += estimate_cost_usd(
+                    eff_judge_model, f_res.input_tokens, f_res.output_tokens
+                )
+            if f_res.status == "scored" and f_res.score is not None:
+                faithfulness_scores.append(f_res.score)
+            elif f_res.status == "error":
+                faithfulness_errors += 1
+
+        total_judge_in += ex_judge_in
+        total_judge_out += ex_judge_out
+        total_judge_cost += ex_judge_cost
         page_recall_val: float | None = None
         ctx_support_val: bool | None = None
         if not example.must_refuse:
@@ -210,6 +288,14 @@ def run_evaluation(
                 answer_passed=answer_passed,
                 page_recall_at_5=page_recall_val,
                 context_support=ctx_support_val,
+                faithfulness_score=faith_score_val,
+                faithfulness_status=faith_status_val,
+                faithfulness_claims_count=faith_claims_cnt,
+                faithfulness_supported_count=faith_supp_cnt,
+                faithfulness_downgraded_count=faith_dg_cnt,
+                judge_input_tokens=ex_judge_in,
+                judge_output_tokens=ex_judge_out,
+                judge_cost_usd=round(ex_judge_cost, 8),
                 scores=scores,
                 latency_ms=rag_result.latency_ms,
                 retry_count=rag_result.retry_count,
@@ -257,6 +343,32 @@ def run_evaluation(
     summary["total_input_tokens"] = float(total_in)
     summary["total_output_tokens"] = float(total_out)
     summary["total_cost_usd"] = estimate_cost_usd(config.model, total_in, total_out)
+    if answer_passed_vals:
+        passed_cnt = sum(1 for p in answer_passed_vals if p)
+        summary["answer_passed_count"] = float(passed_cnt)
+        summary["answer_eligible_count"] = float(len(answer_passed_vals))
+        summary["answer_passed_rate"] = round(passed_cnt / len(answer_passed_vals), 4)
+    if faithfulness_client is not None:
+        summary["faithfulness"] = (
+            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
+            if faithfulness_scores
+            else 0.0
+        )
+        summary["faithfulness_scored_count"] = float(len(faithfulness_scores))
+        summary["faithfulness_error_count"] = float(faithfulness_errors)
+    if (
+        has_judge_evaluator
+        or faithfulness_client is not None
+        or total_judge_in > 0
+        or total_judge_out > 0
+    ):
+        rounded_judge_cost = round(total_judge_cost, 8)
+        summary["judge_input_tokens"] = float(total_judge_in)
+        summary["judge_output_tokens"] = float(total_judge_out)
+        summary["judge_cost_usd"] = rounded_judge_cost
+        summary["total_cost_with_judge_usd"] = round(
+            summary["total_cost_usd"] + rounded_judge_cost, 8
+        )
     import hashlib
 
     now = datetime.now(UTC)
@@ -275,6 +387,8 @@ def run_evaluation(
         test_split_warning=test_warning,
         dataset_path=dataset_path,
         timestamp_utc=now.isoformat(),
+        judge_provider=eff_judge_provider or None,
+        judge_model=eff_judge_model or None,
         summary=summary,
         results=results,
     )
@@ -288,7 +402,7 @@ def run_evaluation(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run evalforge evaluation pipeline.")
-    parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    parser.add_argument("--config", type=Path, default=Path("configs/groq_dev_v3.yaml"))
     parser.add_argument(
         "--split",
         type=Split,
@@ -299,6 +413,18 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, default=None)
     parser.add_argument("--docs-dir", type=Path, default=DEFAULT_DOCS_DIR)
     parser.add_argument("--experiments-dir", type=Path, default=Path("experiments"))
+    parser.add_argument(
+        "--with-judge",
+        action="store_true",
+        help="Enable pinned AnswerJudgeEvaluator on judge_only / facts_plus_judge examples.",
+    )
+    parser.add_argument(
+        "--with-faithfulness",
+        action="store_true",
+        help="Enable atomic-claim score_faithfulness on non-refused answers.",
+    )
+    parser.add_argument("--judge-provider", default=PINNED_JUDGE_PROVIDER)
+    parser.add_argument("--judge-model", default=PINNED_JUDGE_MODEL)
     args = parser.parse_args()
 
     dataset_path = args.dataset or (
@@ -336,6 +462,23 @@ def main() -> None:
         FactRecallEvaluator(),
         LatencyCostEvaluator(config=config),
     ]
+    faithfulness_client: LLMClient | None = None
+    judge_provider_used: str | None = None
+    judge_model_used: str | None = None
+    if args.with_judge or args.with_faithfulness:
+        judge_client = create_llm_client(args.judge_provider, args.judge_model)
+        judge_provider_used = args.judge_provider
+        judge_model_used = args.judge_model
+        if args.with_judge:
+            evaluators.append(
+                AnswerJudgeEvaluator(
+                    judge_client=judge_client,
+                    judge_model=args.judge_model,
+                    judge_provider=args.judge_provider,
+                )
+            )
+        if args.with_faithfulness:
+            faithfulness_client = judge_client
 
     prompt_path = DEFAULT_PROMPTS_DIR / f"{config.prompt_version}.txt"
     report, out_path = run_evaluation(
@@ -348,6 +491,9 @@ def main() -> None:
         prompt_bytes=prompt_path.read_bytes(),
         dataset_bytes=dataset_path.read_bytes(),
         experiments_dir=args.experiments_dir,
+        faithfulness_client=faithfulness_client,
+        judge_provider=judge_provider_used,
+        judge_model=judge_model_used,
     )
     print(f"Saved report [{report.run_hash}] -> {out_path}")
     print(f"Summary: {report.summary}")
