@@ -1,0 +1,17 @@
+{
+  "judge_model": "models/gemini-3.1-flash-lite",
+  "aborted_on_503": true,
+  "specificity_rejected": 0,
+  "specificity_total": 0,
+  "sensitivity_accepted": 0,
+  "sensitivity_total": 0,
+  "results": [
+    {
+      "id": "fastapi-07",
+      "control_type": "negative",
+      "passed": null,
+      "rationale": "Stopped after 3 consecutive 503s (last: [{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again late)",
+      "status": "503_abort"
+    }
+  ]
+}

@@ -23,3 +23,6 @@
 
 ## Phase 4 Faithfulness Quote Normalization
 - **`quote_in_contexts` (`evals/evaluators.py`):** Normalization fixes (HTML tag stripping, markdown `[label](url)` / `` ` `` / `*` / `_` stripping, bounded ordered ellipsis segments, and case-insensitive matching) were tuned on `dev` split quote-verification failures (`15/91 -> 1/91 -> 0/91` downgrades).
+
+## Pinned Judge Control Runs (`tests/negative_controls.json` + Reference Positives)
+- **`models/gemini-3.1-flash-lite` (`2026-12-10`):** Attempted 5 negative controls + 4 reference-answer positive controls with `5s/15s/30s` backoff (`evals/probes/judge_controls_gemini-3.1-flash-lite.json`). Aborted cleanly on the first item (`fastapi-07` negative control) after 3 consecutive `503 Service Unavailable` responses (`high demand`). Previously verified on NVIDIA NIM `mistralai/mistral-large-4-1t-a52b`: `5/5` negative controls rejected.
