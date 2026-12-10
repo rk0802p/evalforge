@@ -31,3 +31,17 @@
 - **Per-category `recall@5` (Dense -> RRF):** `adversarial` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `ambiguous` (`n=3`): `0.1667 -> 0.1667` (`+0.0000`); `code_formatting` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `factual_lookup` (`n=7`): `0.8571 -> 0.7143` (`-0.1429`); `multi_hop` (`n=4`): `0.7500 -> 0.6250` (`-0.1250`); `synthesis_long_context` (`n=3`): `0.3333 -> 0.3333` (`+0.0000`).
 
 > **Status: Retrieval tuning on `dev` is CLOSED.** Frozen baseline remains `semantic(800)` + `models/gemini-embedding-2` (`k=5`, `section_recall@5 = 0.7174`, `page_recall@5 = 0.8768`, `context_support = 20/23 = 0.8696`).
+
+## Locked Held-Out `test` Evaluation (`dev-freeze-v3`, `N=11`: `9` answerable, `2` `must_refuse`)
+
+- **Artifact:** `experiments/8a583dad5615_20261210T142321Z.json` (`run_hash=8a583dad5615`, `config_hash=d08e225992fb`, `configs/groq_test_v3.yaml`, `v3.txt`, `groq / openai/gpt-oss-20b`).
+- **Retrieval & Context Support (`N=9` answerable):** `Recall@5 = 0.8333`, `MRR@5 = 0.7593`, `PageR@5 = 1.0000`, `context_support = 9/9 (1.0000, 95% Wilson CI [0.7008, 1.0000])`.
+- **Evaluator Metrics (`judge = nvidia / mistralai/mistral-large-4-1t-a52b`; `models/gemini-3.1-flash-lite` returned `503`):**
+  - `schema_citation`: `11/11 (1.0000, [0.7412, 1.0000])`
+  - `secret_pii`: `11/11 (1.0000, [0.7412, 1.0000])`
+  - `must_refuse`: `2/2 (1.0000, [0.3424, 1.0000])`; `false_refusal_rate = 0/9 (0.0000)`
+  - `answer_passed` (unified): `6/9 (0.6667, [0.3542, 0.8794])` (`factual_lookup=3/3`, `multi_hop=0/2`, `ambiguous=1/1`, `adversarial=1/1`, `synthesis_long_context=0/1`, `code_formatting=1/1`)
+  - `facts`-mode pass rate (`N=7`): `4/7 (0.5714, [0.2505, 0.8418])`
+  - `4-cell (context_support × answer_passed)`: `(T,T)=6`, `(T,F)=3`, `(F,T)=0`, `(F,F)=0`.
+  - `faithfulness`: `faithfulness_pending_gemini_503`
+- **Closed-Book Lift (`test`):** `facts`-mode `CB 2/7 -> RAG 4/7`; `must_refuse` `CB 0/2 -> RAG 2/2`; `citations_valid` `CB 0/11 -> RAG 11/11`.
