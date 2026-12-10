@@ -347,3 +347,110 @@ def test_score_saved_report_faithfulness_is_read_only_and_tracks_cost(tmp_path: 
     assert summary["judge_input_tokens"] == 350
     assert summary["judge_output_tokens"] == 55
     assert summary["judge_cost_usd"] > 0.0
+
+
+def test_runner_judge_all_answerable_flag_and_agreement_columns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import evals.runner as runner_mod
+
+    examples = _make_examples()
+    ds_path = tmp_path / "dev.jsonl"
+    ds_path.write_text(
+        "\n".join(ex.model_dump_json() for ex in examples) + "\n",
+        encoding="utf-8",
+    )
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(
+        "provider: openai\nmodel: stub-model\nprompt_version: v3\n"
+        "retriever_k: 1\nchunk_size: 400\nchunk_overlap: 50\n"
+        "embedding_provider: hash\nembedding_model: hash-256\n",
+        encoding="utf-8",
+    )
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    (docs_dir / "doc.md").write_text("# S1 { #s1 }\nFastAPI returns 422.\n", encoding="utf-8")
+
+    class _AllAnswerableJudge:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            del system, temperature
+            self.calls += 1
+            if "422" in prompt:
+                return LLMResponse(
+                    content=json.dumps(
+                        {
+                            "reasoning": "Correct 422.",
+                            "evidence_quote": "FastAPI returns 422.",
+                            "score": True,
+                        }
+                    ),
+                    model="models/gemini-3.1-flash-lite",
+                    provider="gemini",
+                    input_tokens=100,
+                    output_tokens=20,
+                )
+            return LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": "Correct Query vs Path.",
+                        "evidence_quote": "Use Query for query params and Path for path params.",
+                        "score": True,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=100,
+                output_tokens=20,
+            )
+
+    fake_judge = _AllAnswerableJudge()
+
+    def fake_create_llm_client(
+        provider: str, model: str, **_: Any
+    ) -> _FakeRAGClient | _AllAnswerableJudge:
+        if provider == "gemini" or "gemini" in model:
+            return fake_judge
+        return _FakeRAGClient()
+
+    monkeypatch.setattr(runner_mod, "create_llm_client", fake_create_llm_client)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "evals.runner",
+            "--config",
+            str(cfg_path),
+            "--dataset",
+            str(ds_path),
+            "--docs-dir",
+            str(docs_dir),
+            "--experiments-dir",
+            str(tmp_path / "exp"),
+            "--judge-all-answerable",
+        ],
+    )
+    runner_main()
+
+    # Scored BOTH ex-facts AND ex-judge-only (skipped ex-refuse)
+    assert fake_judge.calls == 2
+    saved = list((tmp_path / "exp").glob("*.json"))
+    assert len(saved) == 1
+    data = json.loads(saved[0].read_text(encoding="utf-8"))
+    by_id = {r["example_id"]: r for r in data["results"]}
+    assert by_id["ex-facts"]["judge_passed"] is True
+    assert by_id["ex-facts"]["fact_passed"] is True
+    assert by_id["ex-facts"]["judge_fact_agree"] is True
+    assert by_id["ex-judge-only"]["judge_passed"] is True
+    assert by_id["ex-judge-only"]["fact_passed"] is None
+    assert by_id["ex-judge-only"]["judge_fact_agree"] is None
+    assert by_id["ex-refuse"]["judge_passed"] is None
+    assert data["summary"]["judge_fact_agreed_count"] == 1.0
+    assert data["summary"]["judge_fact_compared_count"] == 1.0
+    assert data["summary"]["judge_fact_agreement_rate"] == 1.0

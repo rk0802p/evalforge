@@ -48,6 +48,9 @@ class ExampleRunResult(BaseModel):
     retrieved_contexts: list[str] = Field(default_factory=list)
     schema_valid: bool = True
     answer_passed: bool | None = None
+    judge_passed: bool | None = None
+    fact_passed: bool | None = None
+    judge_fact_agree: bool | None = None
     page_recall_in_context_at_5: float | None = None
     context_support: bool | None = None
     faithfulness_score: float | None = None
@@ -160,6 +163,7 @@ def run_evaluation(
     eff_judge_provider = judge_provider or ""
     eff_judge_model = judge_model or ""
     answer_passed_vals: list[bool] = []
+    judge_fact_agreements: list[bool] = []
     faithfulness_scores: list[float] = []
     faithfulness_errors = 0
     has_judge_evaluator = any(ev.name == "answer_judge" for ev in evaluators)
@@ -235,6 +239,18 @@ def run_evaluation(
         )
         if not example.must_refuse and answer_passed is not None:
             answer_passed_vals.append(answer_passed)
+        strict_fact_passed = (
+            fact_passed_val
+            if not example.must_refuse and example.score_mode != ScoreMode.JUDGE_ONLY
+            else None
+        )
+        judge_fact_agree_val = (
+            (judge_passed_val == strict_fact_passed)
+            if judge_passed_val is not None and strict_fact_passed is not None
+            else None
+        )
+        if judge_fact_agree_val is not None:
+            judge_fact_agreements.append(judge_fact_agree_val)
 
         faith_score_val: float | None = None
         faith_status_val: str | None = None
@@ -307,6 +323,9 @@ def run_evaluation(
                 retrieved_contexts=[item.chunk.text for item in rag_result.retrieved_chunks],
                 schema_valid=rag_result.schema_valid,
                 answer_passed=answer_passed,
+                judge_passed=judge_passed_val,
+                fact_passed=strict_fact_passed,
+                judge_fact_agree=judge_fact_agree_val,
                 page_recall_in_context_at_5=page_recall_val,
                 context_support=ctx_support_val,
                 faithfulness_score=faith_score_val,
@@ -369,6 +388,13 @@ def run_evaluation(
         summary["answer_passed_count"] = float(passed_cnt)
         summary["answer_eligible_count"] = float(len(answer_passed_vals))
         summary["answer_passed_rate"] = round(passed_cnt / len(answer_passed_vals), 4)
+    if judge_fact_agreements:
+        agreed_cnt = sum(1 for a in judge_fact_agreements if a)
+        summary["judge_fact_agreed_count"] = float(agreed_cnt)
+        summary["judge_fact_compared_count"] = float(len(judge_fact_agreements))
+        summary["judge_fact_agreement_rate"] = round(
+            agreed_cnt / len(judge_fact_agreements), 4
+        )
     if faithfulness_client is not None:
         summary["faithfulness"] = (
             round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
@@ -538,6 +564,11 @@ def main() -> None:
         help="Enable pinned AnswerJudgeEvaluator on judge_only / facts_plus_judge examples.",
     )
     parser.add_argument(
+        "--judge-all-answerable",
+        action="store_true",
+        help="Score every answerable example with AnswerJudgeEvaluator (implies --with-judge).",
+    )
+    parser.add_argument(
         "--with-faithfulness",
         action="store_true",
         help="Enable atomic-claim score_faithfulness on non-refused answers.",
@@ -584,16 +615,18 @@ def main() -> None:
     faithfulness_client: LLMClient | None = None
     judge_provider_used: str | None = None
     judge_model_used: str | None = None
-    if args.with_judge or args.with_faithfulness:
+    use_judge = args.with_judge or args.judge_all_answerable
+    if use_judge or args.with_faithfulness:
         judge_client = create_llm_client(args.judge_provider, args.judge_model)
         judge_provider_used = args.judge_provider
         judge_model_used = args.judge_model
-        if args.with_judge:
+        if use_judge:
             evaluators.append(
                 AnswerJudgeEvaluator(
                     judge_client=judge_client,
                     judge_model=args.judge_model,
                     judge_provider=args.judge_provider,
+                    score_all_answerable=args.judge_all_answerable,
                 )
             )
         if args.with_faithfulness:
