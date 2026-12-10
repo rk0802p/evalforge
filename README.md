@@ -22,14 +22,14 @@ Reproducible, anti-leakage RAG Q&A evaluation pipeline over a pinned 25-page Fas
 | `answer_passed` (unified) | `18/23` (`78.26%`, Gemini) / `19/23` (Mistral) | `6/9` (`66.67%`, Mistral) | - |
 
 - **Held-Out `test` Failure Taxonomy (`6/9` locked vs. `8/9` secondary diagnostic):** All 3 `test` misses (`fastapi-14, -18, -35`) retrieved `100%` of gold sections. Secondary `nvidia / mistralai/mistral-large-4-1t-a52b` diagnostics classify `fastapi-14` (`"logs nothing"` / `"re-raise"`) and `fastapi-35` (`"yields"`) as lexical matcher false negatives on the untouched `1.1.0` `test` matcher (`passed: true`), leaving `fastapi-18` as the sole genuine model error (`8/9` semantic, `6/9` locked).
-- **30-Claim Blind Audit (`evals/probes/claim_audit_results.json`, `annotator=claude`):** Blind Claude-annotated labels (`27` supported, `3` unsupported; `always_supported` baseline `27/30 = 90.00%`, `kappa=0.0000`) validated the `quote_in_contexts` normalization fix, raising agreement from `20/30` (`66.67%`, `kappa=0.0196`, PABAK `0.3334`, Gwet's AC1 `0.5098`) to `27/30` (`90.00%`, `kappa=0.3478`, PABAK `0.8000`, Gwet's AC1 `0.8820`).
+- **30-Claim Blind LLM-Annotated Audit (`evals/probes/claim_audit_labels_claude.json`, `annotator="claude"`, sheet `claim_audit_sheet.json` restored unlabeled):** Claude-annotated labels (`27` supported, `3` unsupported in `annotator_verdict`; `always_supported` baseline `27/30 = 90.00%`, `kappa=0.0000`) measured agreement pre-fix at `20/30` (`66.67%`, `kappa=0.0196`, PABAK `0.3334`, Gwet's AC1 `0.5098`) and post-fix at `27/30` (`90.00%`, `kappa=0.3478`, PABAK `0.8000`, Gwet's AC1 `0.8820`). *Note: `quote_in_contexts` normalization was tuned on this audit, so post-fix agreement here is in-sample rather than independent human validation.*
 
 ## Reproducible Commands
 ```bash
 python -m evals.validate                                  # Schema, grounding, and SHA-256 manifest gates
 python -m pytest                                          # Full unit & contract test suite
 python -m evals.runner --config configs/groq_dev_v3.yaml  # Guarded dev evaluation (test requires --split test)
-python -m evals.judge_audit --mode claims --score         # Score 30-claim blind audit (pre/post-fix)
+python -m evals.judge_audit --mode claims --score         # Score 30-claim LLM-annotated audit (pre/post-fix)
 ```
 
 ## Corpus Source

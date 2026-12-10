@@ -22,6 +22,7 @@ DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
 DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
 DEFAULT_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet.json")
 DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_key.json")
+DEFAULT_CLAIM_CLAUDE_LABELS = Path("evals/probes/claim_audit_labels_claude.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -125,10 +126,10 @@ def sample_judge_audit(
 
 
 def compute_judge_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute judge-vs-human and matcher-vs-human agreement with counts and kappa."""
-    labeled = [row for row in labels if "human_verdict" in row]
-    judge_pairs = [(bool(r["judge_verdict"]), bool(r["human_verdict"])) for r in labeled]
-    matcher_pairs = [(bool(r["matcher_verdict"]), bool(r["human_verdict"])) for r in labeled]
+    """Compute judge-vs-annotator and matcher-vs-annotator agreement with counts and kappa."""
+    labeled = [row for row in labels if row.get("annotator_verdict") is not None]
+    judge_pairs = [(bool(r["judge_verdict"]), bool(r["annotator_verdict"])) for r in labeled]
+    matcher_pairs = [(bool(r["matcher_verdict"]), bool(r["annotator_verdict"])) for r in labeled]
     j_raw, j_kappa = cohen_kappa(judge_pairs)
     m_raw, m_kappa = cohen_kappa(matcher_pairs)
     return {
@@ -187,7 +188,7 @@ def _score_binary_pairs(
     verdict_key: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Compute binary agreement stats, PABAK, Gwet's AC1, confusion matrix, and disagreements."""
-    pairs = [(bool(r[verdict_key]), bool(r["human_verdict"])) for r in labeled]
+    pairs = [(bool(r[verdict_key]), bool(r["annotator_verdict"])) for r in labeled]
     raw, kappa = cohen_kappa(pairs)
     pabak = round(2.0 * raw - 1.0, 4) if pairs else 0.0
     ac1 = gwet_ac1(pairs)
@@ -201,10 +202,10 @@ def _score_binary_pairs(
             "claim": r.get("claim", ""),
             "evidence_quote": r.get("evidence_quote", ""),
             "judge_verdict": bool(r[verdict_key]),
-            "human_verdict": bool(r["human_verdict"]),
+            "annotator_verdict": bool(r["annotator_verdict"]),
         }
         for r in labeled
-        if bool(r[verdict_key]) != bool(r["human_verdict"])
+        if bool(r[verdict_key]) != bool(r["annotator_verdict"])
     ]
     metrics = {
         "agree": sum(1 for a, b in pairs if a == b),
@@ -225,8 +226,8 @@ def _score_binary_pairs(
 
 
 def compute_claim_audit_agreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute claim-level faithfulness judge-vs-human agreement and Cohen's kappa."""
-    labeled = [row for row in labels if row.get("human_verdict") is not None]
+    """Compute claim-level faithfulness judge-vs-annotator agreement and Cohen's kappa."""
+    labeled = [row for row in labels if row.get("annotator_verdict") is not None]
     metrics, disagreements = _score_binary_pairs(labeled, "judge_verdict")
     return {
         "n_labeled": len(labeled),
@@ -289,7 +290,7 @@ def score_claim_audit_sheet(
             }
         )
 
-    labeled = [row for row in merged if row.get("human_verdict") is not None]
+    labeled = [row for row in merged if row.get("annotator_verdict") is not None]
     annotators = dict(Counter(str(row.get("annotator") or "human") for row in labeled))
     stored_metrics, stored_disagreements = _score_binary_pairs(labeled, "judge_verdict")
     postfix_metrics, postfix_disagreements = _score_binary_pairs(labeled, "post_fix_verdict")
@@ -304,7 +305,7 @@ def score_claim_audit_sheet(
             "evidence_quote": row.get("evidence_quote", ""),
             "pre_fix_verdict": bool(row["judge_verdict"]),
             "post_fix_verdict": bool(row["post_fix_verdict"]),
-            "annotator_verdict": bool(row["human_verdict"]),
+            "annotator_verdict": bool(row["annotator_verdict"]),
             "annotator": str(row.get("annotator") or "human"),
         }
         for row in labeled
@@ -336,6 +337,7 @@ def main() -> int:
     parser.add_argument("--experiment-path", type=Path, default=DEFAULT_EXPERIMENT)
     parser.add_argument("--n-claims", type=int, default=30)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--key", type=Path, default=None)
     parser.add_argument("--judge-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--export", action="store_true")
@@ -345,8 +347,9 @@ def main() -> int:
     out_path = args.out or (DEFAULT_CLAIM_OUT if args.mode == "claims" else DEFAULT_OUT)
 
     if args.score and args.mode == "claims":
-        sheet_path = args.out or DEFAULT_CLAIM_SHEET
-        key_path = sheet_path.with_name(sheet_path.stem + "_key.json")
+        sheet_path = args.out or DEFAULT_CLAIM_CLAUDE_LABELS
+        sibling_key = sheet_path.with_name(sheet_path.stem + "_key.json")
+        key_path = args.key or (sibling_key if sibling_key.exists() else DEFAULT_CLAIM_KEY)
         if not sheet_path.exists() or not key_path.exists():
             print(f"Missing sheet ({sheet_path}) or key ({key_path})")
             return 1
@@ -379,7 +382,7 @@ def main() -> int:
                 "claim": item["claim"],
                 "evidence_quote": item["evidence_quote"],
                 "retrieved_chunks": item["retrieved_contexts"],
-                "human_verdict": None,
+                "annotator_verdict": None,
             }
             for item in samples
         ]
@@ -446,7 +449,8 @@ def main() -> int:
             if ans == "q":
                 break
             row = {k: v for k, v in item.items() if k != "retrieved_contexts"}
-            row["human_verdict"] = ans == "y"
+            row["annotator_verdict"] = ans == "y"
+            row["annotator"] = "human"
             labeled.append(row)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(
@@ -480,7 +484,8 @@ def main() -> int:
         if ans == "q":
             break
         row = dict(item)
-        row["human_verdict"] = ans == "y"
+        row["annotator_verdict"] = ans == "y"
+        row["annotator"] = "human"
         labeled.append(row)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

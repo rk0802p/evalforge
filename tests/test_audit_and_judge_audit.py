@@ -185,21 +185,21 @@ def test_judge_audit_claims_export_blindness_key_separation_and_score(
     }
     for row in sheet:
         assert forbidden_keys.isdisjoint(row.keys())
-        assert row["human_verdict"] is None
+        assert row["annotator_verdict"] is None
 
     for krow in key:
         assert {"audit_id", "judge_verdict", "raw_verdict"}.issubset(krow.keys())
 
-    # Fill human_verdict in sheet to produce 1 disagreement (3/4 agree, kappa=0.5 vs sklearn)
+    # Fill annotator_verdict in sheet to produce 1 disagreement (3/4 agree, kappa=0.5 vs sklearn)
     key_by_id = {r["audit_id"]: r["judge_verdict"] for r in key}
     flipped_once = False
     for row in sheet:
         jv = bool(key_by_id[row["audit_id"]])
         if jv and not flipped_once:
-            row["human_verdict"] = False
+            row["annotator_verdict"] = False
             flipped_once = True
         else:
-            row["human_verdict"] = jv
+            row["annotator_verdict"] = jv
     sheet_path.write_text(json.dumps(sheet, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     capsys.readouterr()
@@ -232,12 +232,21 @@ def test_judge_audit_claims_export_blindness_key_separation_and_score(
         from sklearn.metrics import cohen_kappa_score
 
         y_j = [bool(key_by_id[r["audit_id"]]) for r in sheet]
-        y_h = [bool(r["human_verdict"]) for r in sheet]
+        y_h = [bool(r["annotator_verdict"]) for r in sheet]
         assert round(float(cohen_kappa_score(y_j, y_h)), 4) == jvh["cohen_kappa"]
 
 
 def test_judge_audit_reports_always_supported_baseline_annotators_and_pref_postfix_diff() -> None:
-    res = judge_audit.score_claim_audit_sheet()
+    unlabeled_sheet = json.loads(judge_audit.DEFAULT_CLAIM_SHEET.read_text(encoding="utf-8"))
+    assert len(unlabeled_sheet) == 30
+    assert all(row.get("annotator_verdict") is None for row in unlabeled_sheet)
+    assert all("human_verdict" not in row and "annotator" not in row for row in unlabeled_sheet)
+    assert judge_audit.score_claim_audit_sheet()["n_labeled"] == 0
+
+    res = judge_audit.score_claim_audit_sheet(
+        sheet_path=judge_audit.DEFAULT_CLAIM_CLAUDE_LABELS,
+        key_path=judge_audit.DEFAULT_CLAIM_KEY,
+    )
     assert res["n_labeled"] == 30
     assert res["annotators"] == {"claude": 30}
     baseline = res["always_supported_baseline"]

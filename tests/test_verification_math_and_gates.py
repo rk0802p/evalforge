@@ -90,7 +90,7 @@ def test_cohen_kappa_and_confusion_matrix_vs_sklearn() -> None:
             "claim": f"c{i}",
             "evidence_quote": "q",
             "judge_verdict": j,
-            "human_verdict": h,
+            "annotator_verdict": h,
         }
         for i, (j, h) in enumerate(asym_pairs)
     ]

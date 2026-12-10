@@ -543,8 +543,8 @@ def test_semantic_judge_downgrades_missing_quote_and_judge_audit_kappa() -> None
     assert 0.4 < kappa < 0.6
     summary = compute_judge_audit_agreement(
         [
-            {"judge_verdict": True, "matcher_verdict": False, "human_verdict": True},
-            {"judge_verdict": False, "matcher_verdict": False, "human_verdict": False},
+            {"judge_verdict": True, "matcher_verdict": False, "annotator_verdict": True},
+            {"judge_verdict": False, "matcher_verdict": False, "annotator_verdict": False},
         ]
     )
     assert summary["judge_vs_human"]["agree"] == 2
@@ -827,7 +827,7 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
                     "claim": "c0",
                     "evidence_quote": "quote zero",
                     "retrieved_chunks": ["**quote** zero"],
-                    "human_verdict": True,
+                    "annotator_verdict": True,
                 },
                 {
                     "audit_id": "ex-1#c1",
@@ -836,7 +836,7 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
                     "claim": "c1",
                     "evidence_quote": "quote one in chunk",
                     "retrieved_chunks": ["quote one in chunk"],
-                    "human_verdict": False,
+                    "annotator_verdict": False,
                 },
                 {
                     "audit_id": "ex-2#c0",
@@ -845,7 +845,7 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
                     "claim": "c2",
                     "evidence_quote": "q2",
                     "retrieved_chunks": ["other"],
-                    "human_verdict": False,
+                    "annotator_verdict": False,
                 },
                 {
                     "audit_id": "ex-2#c1",
@@ -854,7 +854,7 @@ def test_score_claim_audit_sheet_computes_confusion_matrix_and_disagreements(
                     "claim": "c3",
                     "evidence_quote": "q3",
                     "retrieved_chunks": ["q3"],
-                    "human_verdict": None,
+                    "annotator_verdict": None,
                 },
             ]
         ),
