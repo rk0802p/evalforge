@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 from ragas.dataset_schema import SingleTurnSample
 from ragas.llms import LangchainLLMWrapper
 from ragas.metrics import Faithfulness as RagasFaithfulness
@@ -118,7 +119,7 @@ def run_crosscheck(
     lc_llm = ChatOpenAI(
         model=judge_model,
         base_url=base_url,
-        api_key=os.environ[key_env],  # type: ignore[arg-type]
+        api_key=SecretStr(os.environ[key_env]),
         temperature=0.0,
     )
     ragas_metric = RagasFaithfulness(llm=LangchainLLMWrapper(lc_llm))
