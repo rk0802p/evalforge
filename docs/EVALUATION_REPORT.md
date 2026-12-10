@@ -39,20 +39,21 @@
 
 ---
 
-## 3. Prompt Evolution & Noise Floor (`dev`, `N=29`)
+## 3. Prompt Evolution & Current CLI Noise Floor (`dev`, `N=29`)
 
 - **`v1.txt` (`66d932a5c30c`, `hash-256` + `fixed(400)`):** `schema_citation=21/29 (0.7241)`, `abstention_accuracy=21/29 (0.7241)`.
 - **`v3.txt` initial (`1106cd500182`, `[section_id]` brackets):** `schema_citation=9/29 (0.3103)` due to bracketed citations.
-- **`v3.txt` bracket-free (`a04fa68fdb58`, FROZEN):** `schema_citation=29/29`, `secret_pii=29/29`, `must_refuse=6/6`, `answer_passed=18/23 (0.7826)` under `models/gemini-3.1-flash-lite` (`19/23` under `nvidia / mistralai/mistral-large-4-1t-a52b`, differing solely on `fastapi-25`).
-- **Rejected Prompt Ablations:**
+- **`v3.txt` bracket-free (`FROZEN`, `config_hash=d08e225992fb`):** `schema_citation=29/29`, `secret_pii=29/29`, `must_refuse=6/6`. Headline `dev` metrics come from `3x` runs of `python -m evals.runner --with-judge --with-faithfulness` (`configs/groq_dev_v3.yaml`, `run_hash=f200117168a5`, seed `42` forwarded; see Section 7 for historical `a04fa68fdb58` unseeded numbers).
+- **Rejected Prompt Ablations (on `dev` vs. historical `a04fa68fdb58`):**
   - `v4` (first rewrite): `schema_citation=7/29`, `net=+0` (`19/23 -> 19/23`).
   - `v4` (surgical additive): `schema_citation=29/29`, `must_refuse=6/6`, `answer_passed=18/23 -> 18/23` (`6` flips: `+3`/`-3`, paired bootstrap `mean_diff=+0.0000`, `95% CI [-0.2174, +0.2174]`).
   - `v4b.txt`: `schema_citation=29/29`, `must_refuse=6/6`, `answer_passed=19/23 -> 18/23` under backup judge (`5` flips: `+2`/`-3`, `4` deterministic `fact_recall` fails).
-- **3-Run `dev` Noise Floor (`v3.txt`, `experiments/noise_floor_dev.json`):**
-  - Run totals: `Run 0 = 18/23`, `Run 1 = 16/23`, `Run 2 = 17/23` (`schema_citation=29/29` and `must_refuse=6/6` on all 3 runs).
-  - `exact_text_stability`: `8/29 (0.2759, 95% Wilson CI [0.1470, 0.4572])`.
-  - `answer_passed` flip rate: `8/23 (0.3478, [0.1881, 0.5511])` (`fastapi-02, -07, -13, -16, -26, -32, -34, -36`).
-  - **Decision:** Because `34.8%` item flip rate exceeds any `+1` / `-1` prompt delta, `v3.txt` was locked rather than overfitting to `dev` noise.
+- **3-Run CLI `dev` Noise Floor (`v3.txt`, `seed=42` forwarded, `experiments/noise_floor_cli_dev.json`):**
+  - Run totals (`f200117168a5_20261210T220614Z.json`, `220955Z.json`, `221345Z.json`): `answer_passed = 20/23 (0.8696)` on all 3 runs (**mean `0.8696`**, **SD `0.0000`**; `schema_citation=29/29`, `secret_pii=29/29`, `must_refuse=6/6`, `false_refusal=0/23`, `4-cell=(18,2,2,1)` on all 3 runs).
+  - `faithfulness` (`n=23` scored): `0.8534`, `0.8919`, `0.8330` (**mean `0.8594`**, **SD `0.0299`**).
+  - `answer_passed` flip rate: **`0/23` (`0.0000`)** (`fastapi-02, -07, -27` failed all 3 runs; remaining `20` passed all 3 runs).
+  - `exact_text_stability`: **`19/29` (`0.6552`)** — `10` items still varied slightly in wording across runs despite `temperature=0.0, seed=42` (confirming provider decoding is not 100% bitwise deterministic).
+  - **Hash check:** `config_hash = d08e225992fb` and `run_hash = f200117168a5` were identical across all 3 CLI runs. `config_hash` (`d08e225992fb`) also matches historical `a04fa68fdb58` (because `config_hash` hashes only `config` + `prompt_sha256`); the *`run_hash`* changed from `a04fa68fdb58` -> `f200117168a5` because `run_hash` also includes `dataset_sha256` (`fastapi_qa_dev.jsonl` changed from `1.1.0` to `1.1.1`).
 
 ---
 
@@ -63,8 +64,8 @@
 - **Faithfulness Cross-Check vs. Ragas `0.4.4` (`experiments/faithfulness_crosscheck_dev.json`, `N=22`, `judge=gemini-3.5-flash-lite`):**
   - Pre-normalization snapshot: `ours_mean=0.6755`, `ragas_mean=0.8561`, `Spearman rho=0.6201` (`95% CI [0.2678, 0.8329]`, `p=0.0021`).
   - Post-normalization fix (`docs/EVALUATOR_LOG.md`): `Spearman rho=0.7851` (`n=22`) and `0.5808` on non-tied rows (`n=10`, `p=0.078307`).
-- **Judge Controls (`evals/probes/judge_controls_backup_nvidia.json`):** `models/gemini-3.1-flash-lite` aborted on `503`; backup `nvidia / mistralai/mistral-large-4-1t-a52b` achieved **`5/5` specificity (`100%`)** on `tests/negative_controls.json` and **`4/4` sensitivity (`100%`)** on positive reference controls.
-- **30-Claim Blind LLM-Annotated Audit (`evals/probes/claim_audit_labels_claude.json`, `evals/probes/claim_audit_results.json`, `annotator="claude"`; `claim_audit_sheet.json` restored unlabeled):** `30/30` blind LLM-annotated labels scored (`27` supported, `3` unsupported in `annotator_verdict`, annotated by `claude`, **not** an independent human annotator). All `7` claims flipped from pre-fix `False` to post-fix `True` via `quote_in_contexts` normalization (`fastapi-09#c0, -09#c3, -16#c3, -29#c0, -33#c1, -37#c3, -40#c0`) were labeled supported (`always_supported` majority baseline: `27/30 = 90.00%`, $\kappa=0.0000$, `(27, 3, 0, 0)`). **Important bias note:** the post-fix `quote_in_contexts` normalization rules were tuned on this exact 30-claim audit, so post-fix agreement here is in-sample rather than out-of-sample human validation:
+- **Judge Controls — 9-case smoke check (`evals/probes/judge_controls_gemini-3.1-flash-lite.json`, `evals/probes/judge_controls_backup_nvidia.json`):** This small 9-case smoke check tests `5` negative controls (`tests/negative_controls.json`) + `4` reference-answer positive controls. Both the pinned `gemini / models/gemini-3.1-flash-lite` judge (`$0.000464`, verified via `evals/judge.py`) and backup `nvidia / mistralai/mistral-large-4-1t-a52b` achieved **`5/5` specificity (`100%`)** and **`4/4` sensitivity (`100%`)**.
+- **30-Claim Blind LLM-Annotated Audit (`evals/probes/claim_audit_labels_claude.json`, `evals/probes/claim_audit_results.json`, `annotator="claude"`; `claim_audit_sheet.json` restored unlabeled):** `30/30` blind LLM-annotated labels scored (`27` supported, `3` unsupported in `annotator_verdict`, annotated by `claude`, **not** an independent human annotator). All `7` claims flipped from pre-fix `False` to post-fix `True` via `quote_in_contexts` normalization (`fastapi-09#c0, -09#c3, -16#c3, -29#c0, -33#c1, -37#c3, -40#c0`) were labeled supported (`always_supported` majority baseline: `27/30 = 90.00%`, $\kappa=0.0000$, `(27, 3, 0, 0)`). **Important bias note:** the post-fix `quote_in_contexts` normalization rules were tuned on this exact 30-claim audit, so post-fix agreement here is in-sample rather than out-of-sample human validation. *(A fresh 40-claim stratified blind sheet without `evidence_quote` or judge fields — `20` unsupported/downgraded + `20` supported across `dev` + `test` — has been exported to `evals/probes/claim_audit_sheet_human.json` for independent human labeling.)*
 
   | Evaluator Variant | Agree | `% Agree` | Cohen's $\kappa$ | PABAK | Gwet's AC1 | Confusion `(TP, FP, FN, TN)` |
   |---|---|---|---|---|---|---|
@@ -76,25 +77,25 @@
 
 ---
 
-## 5. Generalization & Lift (`dev` vs. Held-Out `test`)
+## 5. Generalization & Lift (`dev` CLI Headline vs. Held-Out `test`)
 
-### 5.1 `dev` (`1.1.1`) vs. Held-Out `test` (`dev-freeze-v3`)
+### 5.1 `dev` (`1.1.1`, 3× CLI `f200117168a5`) vs. Held-Out `test` (`dev-freeze-v3`)
 
-| Metric | `dev` (`N=29`, `v3.txt`) | Held-Out `test` (`N=11`, `8a583dad5615`) | `test` 95% Wilson CI |
-|---|---|---|---|
-| `Recall@5` (answerable) | `0.7174` (`n=23`) | `0.8333` (`n=9`) | `—` |
-| `MRR@5` (answerable) | `0.6899` (`n=23`) | `0.7593` (`n=9`) | `—` |
-| `page_recall@5_pages` (top-5 unique pages) | `0.9638` (`n=23`) | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
-| `page_recall_in_context@5` (top-5 chunks) | `0.8768` (`n=23`) | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
-| `context_support` | `20/23` (`0.8696`) | `9/9` (`1.0000`) | `[0.7008, 1.0000]` |
-| `schema_citation` | `29/29` (`1.0000`) | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |
-| `secret_pii` | `29/29` (`1.0000`) | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |
-| `must_refuse` recall | `6/6` (`1.0000`) | `2/2` (`1.0000`) | `[0.3424, 1.0000]` |
-| `false_refusal_rate` | `1/23` (`0.0435`) | `0/9` (`0.0000`) | `—` |
-| `facts`-mode pass rate | `14/16` (`0.8750`) | `4/7` (`0.5714`) | `[0.2505, 0.8418]` |
-| `answer_passed` (unified) | `18/23` (`0.7826`, Gemini) / `19/23` (Mistral) | `6/9` (`0.6667`, Mistral) | `[0.3542, 0.8794]` |
-| 4-cell `(context_support × answer_passed)` | `(17,3,1,2)` (Gemini) / `(18,2,1,2)` (Mistral) | `(6,3,0,0)` (Mistral) | `—` |
-| `faithfulness` | `0.8688` (`n=22`, Gemini 3.1) | `0.8201` (`n=9`, Gemini 3.1; `40/49` claims, `3` downgraded) | `—` |
+| Metric | `dev` CLI (`N=29`, 3 runs) | `dev` 95% Wilson CI | Held-Out `test` (`N=11`, `8a583dad5615`) | `test` 95% Wilson CI |
+|---|---|---|---|---|
+| `Recall@5` (answerable) | `0.7174` (`n=23`) | `—` | `0.8333` (`n=9`) | `—` |
+| `MRR@5` (answerable) | `0.6899` (`n=23`) | `—` | `0.7593` (`n=9`) | `—` |
+| `page_recall@5_pages` (`retrieval_eval`) | `0.9638` (`n=23`) | `—` | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
+| `page_recall_in_context@5` (`runner`) | `0.8768` (`n=23`) | `—` | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
+| `context_support` | `20/23` (`0.8696`) | `[0.6787, 0.9546]` | `9/9` (`1.0000`) | `[0.7008, 1.0000]` |
+| `schema_citation` | `29/29` (`1.0000`) | `[0.8830, 1.0000]` | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |
+| `secret_pii` | `29/29` (`1.0000`) | `[0.8830, 1.0000]` | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |
+| `must_refuse` recall | `6/6` (`1.0000`) | `[0.6097, 1.0000]` | `2/2` (`1.0000`) | `[0.3424, 1.0000]` |
+| `false_refusal_rate` | `0/23` (`0.0000`) | `[0.0000, 0.1431]` | `0/9` (`0.0000`) | `[0.0000, 0.2992]` |
+| `facts`-mode pass rate | `15/16` (`0.9375`) | `[0.7167, 0.9889]` | `4/7` (`0.5714`) | `[0.2505, 0.8418]` |
+| `answer_passed` (unified) | `20/23` (`0.8696`, SD `0.0000`) | `[0.6787, 0.9546]` | `6/9` (`0.6667`, Mistral) | `[0.3542, 0.8794]` |
+| 4-cell `(context_support × answer_passed)` | `(18, 2, 2, 1)` (all 3 runs) | `—` | `(6, 3, 0, 0)` (Mistral) | `—` |
+| `faithfulness` | `0.8594` (SD `0.0299`, `n=23`, Gemini 3.1) | `—` | `0.8201` (`n=9`, Gemini 3.1; `40/49` claims, `3` downgraded) | `—` |
 
 ### 5.2 Held-Out `test` Closed-Book Lift (`openai/gpt-oss-20b`, `experiments/test_evaluation_summary.json`)
 
@@ -122,8 +123,20 @@ All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/
 ## 6. Limitations & Cost/Quota Envelope
 
 - **Small `test` Sample Size (`N=11`):** Wide Wilson 95% CIs (`answer_passed` `[0.3542, 0.8794]`, `must_refuse` `[0.3424, 1.0000]`) limit statistical power.
-- **Generator Variance:** Even at `temperature=0.0`, `groq / openai/gpt-oss-20b` exhibited a `34.78%` (`8/23`) `answer_passed` flip rate and `27.59%` (`8/29`) exact-text stability across 3 `dev` runs (`seed` was recorded in config but not yet forwarded during those historical runs; API decoding remains non-deterministic even when `seed` is forwarded on supported providers).
+- **Generator Decoding Non-Determinism:** Forwarding `seed=42` to Groq (`4e62413`) stabilized pass/fail verdicts (`0/23` flips) and lifted exact-text stability from `8/29` (`27.59%`) -> `19/29` (`65.52%`) across 3 CLI runs, yet `10/29` answers still varied slightly in wording (`faithfulness` SD `0.0299`). Provider API decoding at `temperature=0.0, seed=42` remains non-deterministic.
 - **Upstream `503` Recovery (`test` Faithfulness Completed Read-Only):** `models/gemini-3.1-flash-lite` was temporarily unavailable (`503`) on `2026-12-10` during initial held-out `test` evaluation (requiring backup `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness judging). Subsequent read-only faithfulness scoring on the frozen `experiments/8a583dad5615_20261210T142321Z.json` artifact with `gemini / models/gemini-3.1-flash-lite` succeeded (`0` errors): `faithfulness = 0.8201` across `9/9` answerable items (`2` `must_refuse` NA, `40/49` claims supported, `3` quote-verification downgrades; `11,152` input + `3,973` output tokens = `$0.002028`).
 - **Per-Run Token & Cost Breakdown:**
-  - `test` (`N=11`, `8a583dad5615`): `11,929` input + `1,498` output tokens, `0` retries (`0 ms` backoff), **`$0.001344`**, `p50=5110.28 ms`, `p95=8140.34 ms`.
-  - `dev` baseline (`N=29`, `a04fa68fdb58`): `29,837` input + `4,130` output tokens, `33` retries (`214,000 ms` backoff), **`$0.003477`**, `p50=8514.58 ms`, `p95=11586.80 ms`.
+  - `dev` CLI (`N=29`, 3× `f200117168a5` with `--with-judge --with-faithfulness`):
+    - Generator: `29,837` input + `4,120–4,335` output tokens (`$0.003474–$0.003538`), `7–18` retries (`36,000–68,000 ms` backoff), `p50 = 660–2411 ms`, `p95 = 6684–10110 ms`.
+    - Judge (`gemini / models/gemini-3.1-flash-lite`, answer judge + faithfulness): `30,456–30,625` input + `10,583–10,808` output tokens (`$0.005461–$0.005527`).
+    - **Combined per-run cost:** **`$0.008947–$0.009027`** (~`$0.009/run`).
+  - `test` (`N=11`, `8a583dad5615` generator): `11,929` input + `1,498` output tokens, `0` retries (`0 ms` backoff), **`$0.001344`** generator + **`$0.002028`** read-only faithfulness (`p50=5110.28 ms`, `p95=8140.34 ms`).
+
+---
+
+## 7. Historical Pre-Seed Baseline Archive (`a04fa68fdb58`, `2026-12-09`)
+
+Prior to forwarding `seed=42` (`4e62413`) and wiring `--with-judge` / `--with-faithfulness` into `evals.runner`, the initial `v3.txt` `dev` baseline (`experiments/a04fa68fdb58_20261209T123423Z.json`, dataset `1.1.0` -> re-scored on `1.1.1`) recorded:
+- **Baseline metrics (`a04fa68fdb58`):** `schema_citation=29/29`, `secret_pii=29/29`, `must_refuse=6/6`, `false_refusal_rate=1/23 (0.0435)`, `facts`-mode `14/16 (0.8750)`, `faithfulness=0.8688` (`n=22` scored under `models/gemini-3.1-flash-lite`), `29,837` input + `4,130` output tokens (`$0.003477`, `33` retries, `214,000 ms` backoff).
+- **`answer_passed` across judges on `a04fa68fdb58`:** `18/23 (0.7826)` under the earlier `models/gemini-3.1-flash-lite` probe, `19/23 (0.8261)` under backup `nvidia / mistralai/mistral-large-4-1t-a52b`, and **`19/23 (0.8261)`** (`facts=14/16`, `judge=5/7`, `$0.000427`) when re-scored read-only with the calibrated `AnswerJudgeEvaluator` (`evals/judge.py`, `experiments/rescore_a04fa68fdb58_judge.json`).
+- **Pre-seed 3-run `dev` noise floor (`experiments/noise_floor_dev.json`, before forwarding `seed=42`):** Run totals `18/23`, `16/23`, `17/23`; `exact_text_stability = 8/29 (0.2759, 95% Wilson CI [0.1470, 0.4572])`; `answer_passed` flip rate `8/23 (0.3478, [0.1881, 0.5511])` (`fastapi-02, -07, -13, -16, -26, -32, -34, -36`).

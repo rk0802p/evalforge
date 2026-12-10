@@ -12,14 +12,14 @@ Reproducible, anti-leakage RAG Q&A evaluation pipeline over a pinned 25-page Fas
 
 ## Headline Results (`dev-freeze-v3`)
 
-| Metric | `dev` (`N=29`, `1.1.1`) | Held-Out `test` (`N=11`, `1.1.0`) | Closed-Book `test` Lift |
+| Metric | `dev` CLI (`N=29`, `1.1.1`, 3 runs) | Held-Out `test` (`N=11`, `1.1.0`) | Closed-Book `test` Lift |
 |---|---|---|---|
 | `Recall@5` / `page_recall@5_pages` / `page_recall_in_context@5` (answerable) | `0.7174` / `0.9638` / `0.8768` (`n=23`) | `0.8333` / `1.0000` / `1.0000` (`n=9`) | - |
-| `context_support` (facts in retrieved text) | `20/23` (`86.96%`) | `9/9` (`100.0%`) | - |
+| `context_support` (facts in retrieved text) | `20/23` (`86.96%`, CI `[67.87%, 95.46%]`) | `9/9` (`100.0%`) | - |
 | `schema_citation` / `secret_pii` | `29/29` / `29/29` | `11/11` / `11/11` | `+11/11` citations |
-| `must_refuse` recall | `6/6` (`100.0%`) | `2/2` (`100.0%`) | `+2/2` (`0/2 -> 2/2`) |
-| `facts`-mode pass rate | `14/16` (`87.50%`) | `4/7` (`57.14%`) | `+2/7` (`2/7 -> 4/7`) |
-| `answer_passed` (unified) | `18/23` (`78.26%`, Gemini) / `19/23` (Mistral) | `6/9` (`66.67%`, Mistral) | - |
+| `must_refuse` recall | `6/6` (`100.0%`, CI `[60.97%, 100.0%]`) | `2/2` (`100.0%`) | `+2/2` (`0/2 -> 2/2`) |
+| `facts`-mode pass rate | `15/16` (`93.75%`, CI `[71.67%, 98.89%]`) | `4/7` (`57.14%`) | `+2/7` (`2/7 -> 4/7`) |
+| `answer_passed` (unified) | `20/23` (`86.96%`, SD `0.0`, CI `[67.87%, 95.46%]`) | `6/9` (`66.67%`, Mistral) | - |
 
 - **Held-Out `test` Failure Taxonomy (`6/9` locked vs. `8/9` secondary diagnostic):** All 3 `test` misses (`fastapi-14, -18, -35`) retrieved `100%` of gold sections. Secondary `nvidia / mistralai/mistral-large-4-1t-a52b` diagnostics classify `fastapi-14` (`"logs nothing"` / `"re-raise"`) and `fastapi-35` (`"yields"`) as lexical matcher false negatives on the untouched `1.1.0` `test` matcher (`passed: true`), leaving `fastapi-18` as the sole genuine model error (`8/9` semantic, `6/9` locked).
 - **30-Claim Blind LLM-Annotated Audit (`evals/probes/claim_audit_labels_claude.json`, `annotator="claude"`, sheet `claim_audit_sheet.json` restored unlabeled):** Claude-annotated labels (`27` supported, `3` unsupported in `annotator_verdict`; `always_supported` baseline `27/30 = 90.00%`, `kappa=0.0000`) measured agreement pre-fix at `20/30` (`66.67%`, `kappa=0.0196`, PABAK `0.3334`, Gwet's AC1 `0.5098`) and post-fix at `27/30` (`90.00%`, `kappa=0.3478`, PABAK `0.8000`, Gwet's AC1 `0.8820`). *Note: `quote_in_contexts` normalization was tuned on this audit, so post-fix agreement here is in-sample rather than independent human validation.*
