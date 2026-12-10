@@ -2,6 +2,7 @@
 
 ## 1.1.1 (2026-12-09)
 - `dev`-only matcher variant repair (facts changed after inspecting `dev` outputs; no edits to `test` split): added `"in the order"`, `"order they are defined"`, `"route first"`, `"/users/me") before` to `fastapi-07` variants, and `"simple (singular) type"` to `fastapi-32` variants.
+- Manifest SHA-256 hashes normalized to canonical LF (`\n`) for cross-platform CI reproducibility (zero dataset row changes).
 - **Facts frozen as of `1.1.1`:** further edits only for demonstrably wrong facts, each logged in this changelog.
 
 ## 1.1.0 (2026-12-09)

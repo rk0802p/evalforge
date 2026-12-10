@@ -103,8 +103,8 @@ def test_manifest_hashes_and_changelog_match_dataset_version() -> None:
     changelog = CHANGELOG_PATH.read_text(encoding="utf-8")
     assert version in changelog, f"Version {version} missing from evals/CHANGELOG.md"
 
-    actual_dev_hash = hashlib.sha256(DEV_PATH.read_bytes()).hexdigest()
-    actual_test_hash = hashlib.sha256(TEST_PATH.read_bytes()).hexdigest()
+    actual_dev_hash = hashlib.sha256(DEV_PATH.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    actual_test_hash = hashlib.sha256(TEST_PATH.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     assert manifest["files"]["fastapi_qa_dev.jsonl"] == actual_dev_hash
     assert manifest["files"]["fastapi_qa_test.jsonl"] == actual_test_hash
 

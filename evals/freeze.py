@@ -17,8 +17,8 @@ def freeze_manifest(
     changelog_path: Path = Path("evals/CHANGELOG.md"),
 ) -> dict[str, object]:
     """Recompute dataset SHA-256 hashes and update manifest.json after checks."""
-    dev_hash = hashlib.sha256(dev_path.read_bytes()).hexdigest()
-    test_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+    dev_hash = hashlib.sha256(dev_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    test_hash = hashlib.sha256(test_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
     if manifest_path.exists():
         old = json.loads(manifest_path.read_text(encoding="utf-8"))
