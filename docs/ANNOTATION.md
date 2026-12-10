@@ -1,6 +1,6 @@
 # Golden Dataset Annotation Guidelines
 
-**Corpus:** Pinned FastAPI documentation slice (18 pages, commit `0124309edd2a59c8413716739e267c4f4e6e2d14`, with all `docs_src/` code includes resolved inline).
+**Corpus:** Pinned FastAPI documentation slice (25 pages (18 core tutorial + 7 additional tutorial/advanced), commit `0124309edd2a59c8413716739e267c4f4e6e2d14`, with all `docs_src/` code includes resolved inline).
 **Target Size:** 40 hand-written examples across 7 categories.
 
 ---
@@ -22,7 +22,7 @@
 ## 2. Unanswerable Subtypes
 
 When `must_refuse = true`, set `refusal_subtype` to one of:
-- **`absent`** *(preferred)*: The topic is plausible for FastAPI/Python web apps, but the page is not in our 18-page corpus (e.g., WebSockets, SQL Databases, GraphQL, Deployment with Docker).
+- **`absent`** *(preferred)*: The topic is plausible for FastAPI/Python web apps, but the page is not in our 25-page corpus (18 core tutorial + 7 additional tutorial/advanced) (e.g., WebSockets, SQL Databases, GraphQL, Deployment with Docker).
 - **`near_miss`** *(preferred)*: A related feature *is* in the corpus, but the asked detail, flag, or version-specific behavior is not (e.g., asking for a non-existent `OAuth2PasswordBearer` parameter or `BackgroundTasks` retry policy).
 - **`out_of_scope`** *(use sparingly, max 1-2)*: Completely unrelated to FastAPI or web APIs (e.g., "How do I tune a PostgreSQL vacuum worker?").
 

@@ -23,6 +23,7 @@
 
 ## Phase 4 Faithfulness Quote Normalization
 - **`quote_in_contexts` (`evals/evaluators.py`):** Normalization fixes (HTML tag stripping, markdown `[label](url)` / `` ` `` / `*` / `_` stripping, bounded ordered ellipsis segments, and case-insensitive matching) were tuned on `dev` split quote-verification failures (`15/91 -> 1/91 -> 0/91` downgrades).
+- **Post-normalization Spearman vs. Ragas `0.4.4` (`experiments/faithfulness_crosscheck_dev.json`, `judge=gemini-3.5-flash-lite`):** `Spearman rho=0.7851` on `n=22`, and `0.5808` on non-tied rows (`n=10`, `p=0.078307`).
 
 ## Pinned Judge Control Runs (`tests/negative_controls.json` + Reference Positives)
 - **`models/gemini-3.1-flash-lite` (`2026-12-10`):** Attempted 5 negative controls + 4 reference-answer positive controls with `5s/15s/30s` backoff (`evals/probes/judge_controls_gemini-3.1-flash-lite.json`). Aborted cleanly on the first item (`fastapi-07` negative control) after 3 consecutive `503 Service Unavailable` responses (`high demand`).
