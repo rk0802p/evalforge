@@ -47,3 +47,33 @@ def test_load_config_rejects_overlap_ge_chunk_size(tmp_path: Path) -> None:
     bad.write_text("model: gpt-4o-mini\nchunk_size: 100\nchunk_overlap: 100\n", encoding="utf-8")
     with pytest.raises(ValueError, match="chunk_overlap"):
         load_config(bad)
+
+
+def test_corpus_sha256_is_deterministic_and_folded_into_config_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.config as cfg_mod
+
+    docs_a = tmp_path / "docs_a"
+    docs_a.mkdir()
+    (docs_a / "a.md").write_bytes(b"# Title\nHello\n")
+    docs_b = tmp_path / "docs_b"
+    docs_b.mkdir()
+    (docs_b / "a.md").write_bytes(b"# Title\r\nHello\r\n")
+    docs_c = tmp_path / "docs_c"
+    docs_c.mkdir()
+    (docs_c / "a.md").write_bytes(b"# Title\nChanged\n")
+
+    sha_a = cfg_mod.compute_corpus_sha256(docs_a)
+    sha_b = cfg_mod.compute_corpus_sha256(docs_b)
+    sha_c = cfg_mod.compute_corpus_sha256(docs_c)
+    assert len(sha_a) == 64
+    assert sha_a == sha_b
+    assert sha_a != sha_c
+
+    cfg = EvalConfig(model="gpt-4o-mini", prompt_version="v1")
+    monkeypatch.setattr(cfg_mod, "DEFAULT_CORPUS_DIR", docs_a)
+    h_a = cfg.config_hash
+    monkeypatch.setattr(cfg_mod, "DEFAULT_CORPUS_DIR", docs_c)
+    h_c = cfg.config_hash
+    assert h_a != h_c

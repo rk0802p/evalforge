@@ -10,6 +10,23 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+DEFAULT_CORPUS_DIR = Path(__file__).parent / "data" / "fastapi_docs"
+
+
+def compute_corpus_sha256(docs_dir: Path | None = None) -> str:
+    """Return a deterministic SHA-256 hex digest over LF-normalized resolved corpus markdown."""
+    target_dir = docs_dir if docs_dir is not None else DEFAULT_CORPUS_DIR
+    if not target_dir.exists():
+        return ""
+    h = hashlib.sha256()
+    for md_path in sorted(target_dir.rglob("*.md")):
+        rel = md_path.relative_to(target_dir).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\n")
+        h.update(md_path.read_bytes().replace(b"\r\n", b"\n"))
+        h.update(b"\n")
+    return h.hexdigest()
+
 
 class EvalConfig(BaseModel):
     """Immutable run configuration identified by a deterministic SHA-256 hash."""
@@ -44,23 +61,35 @@ class EvalConfig(BaseModel):
 
     @property
     def config_hash(self) -> str:
-        """Return a deterministic 12-char SHA-256 hex digest of this config and prompt."""
+        """Return a deterministic 12-char SHA-256 digest of config, prompt, and corpus."""
         prompt_path = Path(__file__).parent / "prompts" / f"{self.prompt_version}.txt"
         prompt_sha = (
-            hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+            hashlib.sha256(prompt_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             if prompt_path.exists()
             else ""
         )
-        payload = {"config": self.model_dump(), "prompt_sha256": prompt_sha}
+        payload = {
+            "config": self.model_dump(),
+            "prompt_sha256": prompt_sha,
+            "corpus_sha256": compute_corpus_sha256(),
+        }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
-    def run_hash(self, prompt_bytes: bytes, dataset_bytes: bytes) -> str:
-        """Return a deterministic 12-char hash binding config, prompt, and dataset."""
+    def run_hash(
+        self,
+        prompt_bytes: bytes,
+        dataset_bytes: bytes,
+        corpus_sha256: str | None = None,
+    ) -> str:
+        """Return a deterministic 12-char hash binding config, prompt, corpus, and dataset."""
         payload = {
             "config": self.model_dump(),
             "prompt_sha256": hashlib.sha256(prompt_bytes).hexdigest(),
             "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+            "corpus_sha256": (
+                corpus_sha256 if corpus_sha256 is not None else compute_corpus_sha256()
+            ),
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]

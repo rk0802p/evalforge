@@ -211,6 +211,15 @@ def test_run_evaluation_wires_judge_faithfulness_and_costs(tmp_path: Path) -> No
     assert judge_client.faith_calls == 2
     assert report.judge_provider == "gemini"
     assert report.judge_model == "models/gemini-3.1-flash-lite"
+    assert len(report.corpus_sha256) == 64
+    assert len(report.git_sha) >= 7
+    assert report.chunking_strategy == cfg.chunking_strategy
+    assert report.chunker_params == {
+        "strategy": cfg.chunking_strategy,
+        "chunk_size": cfg.chunk_size,
+        "chunk_overlap": cfg.chunk_overlap,
+        "retriever_k": cfg.retriever_k,
+    }
 
     # Check resolved verdicts & summary aggregates
     assert report.results[0].answer_passed is True

@@ -1,5 +1,9 @@
 # Dataset Changelog
 
+## Provenance & Hashing Protocol (2026-12-11)
+- Folded `corpus_sha256` (LF-normalized SHA-256 over resolved `app/data/fastapi_docs/*.md` text) into `EvalConfig.config_hash` and `EvalConfig.run_hash`, and recorded `corpus_sha256`, `git_sha`, `chunking_strategy`, `chunker_params`, `judge_provider`, and `judge_model` on every `ExperimentReport`.
+- **Hash change notice:** Going forward, `config_hash` and `run_hash` values differ from historical `d08e225992fb` / `f200117168a5` / `a04fa68fdb58` artifacts (no dataset rows or prompts changed).
+
 ## 1.1.1 (2026-12-09)
 - `dev`-only matcher variant repair (facts changed after inspecting `dev` outputs; no edits to `test` split): added `"in the order"`, `"order they are defined"`, `"route first"`, `"/users/me") before` to `fastapi-07` variants, and `"simple (singular) type"` to `fastapi-32` variants.
 - Manifest SHA-256 hashes normalized to canonical LF (`\n`) for cross-platform CI reproducibility (hashing protocol change only; zero dataset row changes).

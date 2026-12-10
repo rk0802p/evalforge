@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.config import EvalConfig, estimate_cost_usd, load_config
+from app.config import EvalConfig, compute_corpus_sha256, estimate_cost_usd, load_config
 from app.corpus import DEFAULT_DOCS_DIR, chunk_corpus
 from app.llm import LLMClient, create_llm_client
 from app.rag import DEFAULT_PROMPTS_DIR, RAGPipeline
@@ -70,9 +71,13 @@ class ExperimentReport(BaseModel):
 
     dataset_version: str = "1.1.0"
     prompt_hash: str = ""
+    corpus_sha256: str = ""
+    git_sha: str = ""
     config_hash: str
     run_hash: str
     config: EvalConfig
+    chunking_strategy: str = ""
+    chunker_params: dict[str, int | str] = Field(default_factory=dict)
     split: Split
     test_split_warning: bool = False
     dataset_path: str
@@ -81,6 +86,18 @@ class ExperimentReport(BaseModel):
     judge_model: str | None = None
     summary: dict[str, float]
     results: list[ExampleRunResult]
+
+
+def get_git_sha() -> str:
+    """Return current HEAD commit SHA, or empty string if unavailable."""
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def enforce_split_guard(examples: list[EvalExample], requested_split: Split) -> bool:
@@ -105,6 +122,7 @@ def run_evaluation(
     dataset_bytes: bytes = b"",
     experiments_dir: Path = Path("experiments"),
     *,
+    docs_dir: Path = DEFAULT_DOCS_DIR,
     faithfulness_client: LLMClient | None = None,
     judge_provider: str | None = None,
     judge_model: str | None = None,
@@ -377,15 +395,25 @@ def run_evaluation(
     now = datetime.now(UTC)
     norm_prompt_bytes = prompt_bytes.replace(b"\r\n", b"\n")
     norm_dataset_bytes = dataset_bytes.replace(b"\r\n", b"\n")
-    run_hash = config.run_hash(norm_prompt_bytes, norm_dataset_bytes)
+    corpus_sha = compute_corpus_sha256(docs_dir)
+    run_hash = config.run_hash(norm_prompt_bytes, norm_dataset_bytes, corpus_sha256=corpus_sha)
     ds_ver = examples[0].dataset_version if examples else "1.1.0"
     prompt_hash = hashlib.sha256(norm_prompt_bytes).hexdigest()[:12] if norm_prompt_bytes else ""
     report = ExperimentReport(
         dataset_version=ds_ver,
         prompt_hash=prompt_hash,
+        corpus_sha256=corpus_sha,
+        git_sha=get_git_sha(),
         config_hash=config.config_hash,
         run_hash=run_hash,
         config=config,
+        chunking_strategy=config.chunking_strategy,
+        chunker_params={
+            "strategy": config.chunking_strategy,
+            "chunk_size": config.chunk_size,
+            "chunk_overlap": config.chunk_overlap,
+            "retriever_k": config.retriever_k,
+        },
         split=requested_split,
         test_split_warning=test_warning,
         dataset_path=dataset_path,
@@ -582,6 +610,7 @@ def main() -> None:
         prompt_bytes=prompt_path.read_bytes(),
         dataset_bytes=dataset_path.read_bytes(),
         experiments_dir=args.experiments_dir,
+        docs_dir=args.docs_dir,
         faithfulness_client=faithfulness_client,
         judge_provider=judge_provider_used,
         judge_model=judge_model_used,
