@@ -77,3 +77,11 @@ def test_corpus_sha256_is_deterministic_and_folded_into_config_hash(
     monkeypatch.setattr(cfg_mod, "DEFAULT_CORPUS_DIR", docs_c)
     h_c = cfg.config_hash
     assert h_a != h_c
+
+    # Flipping a single byte in one corpus markdown file changes corpus_sha256 and config_hash
+    docs_1byte = tmp_path / "docs_1byte"
+    docs_1byte.mkdir()
+    (docs_1byte / "a.md").write_bytes(b"# Title\nHellp\n")
+    assert cfg_mod.compute_corpus_sha256(docs_1byte) != sha_a
+    monkeypatch.setattr(cfg_mod, "DEFAULT_CORPUS_DIR", docs_1byte)
+    assert cfg.config_hash != h_a
