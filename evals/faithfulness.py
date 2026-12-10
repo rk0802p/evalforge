@@ -76,7 +76,8 @@ class ClaimVerdictListSchema(BaseModel):
     verdicts: list[ClaimVerdictItemSchema]
 
 
-def _json_schema_response_format(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+def json_schema_response_format(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """Build an OpenAI-compatible strict json_schema response_format payload."""
     return {
         "type": "json_schema",
         "json_schema": {
@@ -85,6 +86,9 @@ def _json_schema_response_format(name: str, schema: dict[str, Any]) -> dict[str,
             "schema": schema,
         },
     }
+
+
+_json_schema_response_format = json_schema_response_format
 
 
 DECOMPOSE_RESPONSE_FORMAT = _json_schema_response_format(
@@ -129,7 +133,8 @@ def _quote_in_contexts(quote: str, contexts: list[str]) -> bool:
     return quote_in_contexts(quote, contexts)
 
 
-def _extract_json(raw: str) -> dict[str, Any]:
+def extract_json(raw: str) -> dict[str, Any]:
+    """Extract the first JSON object from a raw LLM response string."""
     match = re.search(r"\{.*\}", raw.strip(), re.DOTALL)
     if not match:
         return {}
@@ -138,6 +143,9 @@ def _extract_json(raw: str) -> dict[str, Any]:
         return parsed if isinstance(parsed, dict) else {}
     except json.JSONDecodeError:
         return {}
+
+
+_extract_json = extract_json
 
 
 def score_faithfulness(

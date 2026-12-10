@@ -1,0 +1,291 @@
+"""Tests for calibrated AnswerJudgeEvaluator, schema order, quote verification, and pricing."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.config import MODEL_PRICING, estimate_cost_usd
+from app.llm import LLMResponse, OpenAIClient
+from app.rag import RAGResult
+from app.vector_store import DocumentChunk, RetrievedChunk
+from evals.datasets import load_dataset
+from evals.schema import (
+    Category,
+    Difficulty,
+    EvalExample,
+    FactSpec,
+    RefusalSubtype,
+    ScoreMode,
+    Split,
+)
+
+
+def _make_example(
+    eid: str = "ex-judge-1",
+    *,
+    score_mode: ScoreMode = ScoreMode.JUDGE_ONLY,
+    must_refuse: bool = False,
+    reference_answer: str = (
+        "Declare /users/me before /users/{user_id} because routes match in order."
+    ),
+    required_facts: list[str | FactSpec] | None = None,
+) -> EvalExample:
+    facts: list[str | FactSpec] = (
+        ["order"] if required_facts is None and not must_refuse else (required_facts or [])
+    )
+    return EvalExample(
+        id=eid,
+        question="Why does route declaration order matter for /users/me and /users/{user_id}?",
+        reference_answer=reference_answer,
+        expected_behavior="Explain that /users/me must come before /users/{user_id}.",
+        required_facts=facts,
+        gold_section_ids=[] if must_refuse else ["tutorial/path-params.md#order-matters"],
+        category=Category.UNANSWERABLE if must_refuse else Category.ADVERSARIAL,
+        difficulty=Difficulty.MEDIUM,
+        must_refuse=must_refuse,
+        refusal_subtype=RefusalSubtype.OUT_OF_SCOPE if must_refuse else None,
+        score_mode=score_mode,
+        split=Split.DEV,
+        docs_commit="0124309edd2a59c8413716739e267c4f4e6e2d14",
+        created_by="test",
+        dataset_version="1.1.1",
+    )
+
+
+def _make_result(answer: str, *, refused: bool = False) -> RAGResult:
+    chunk = DocumentChunk(
+        chunk_id="c1",
+        text="Order matters in path operations.",
+        source="tutorial/path-params.md",
+        section_ids=["tutorial/path-params.md#order-matters"],
+    )
+    return RAGResult(
+        query="q",
+        answer=answer,
+        refused=refused,
+        cited_section_ids=["tutorial/path-params.md#order-matters"] if not refused else [],
+        schema_valid=True,
+        retrieved_chunks=[RetrievedChunk(chunk=chunk, score=0.9)],
+        config_hash="0123456789ab",
+        latency_ms=10.0,
+    )
+
+
+def test_judge_models_in_model_pricing() -> None:
+    for model_id in (
+        "models/gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite",
+        "mistralai/mistral-large-4-1t-a52b",
+    ):
+        assert model_id in MODEL_PRICING
+        cost = estimate_cost_usd(model_id, input_tokens=10_000, output_tokens=2_000)
+        assert cost > 0.0
+
+
+def test_answer_judge_schema_has_reasoning_before_score() -> None:
+    from evals.judge import ANSWER_JUDGE_RESPONSE_FORMAT, PINNED_JUDGE_MODEL, PINNED_JUDGE_PROVIDER
+
+    assert PINNED_JUDGE_PROVIDER == "gemini"
+    assert PINNED_JUDGE_MODEL == "models/gemini-3.1-flash-lite"
+
+    schema = ANSWER_JUDGE_RESPONSE_FORMAT["json_schema"]["schema"]
+    prop_keys = list(schema["properties"].keys())
+    req_keys = list(schema["required"])
+    assert prop_keys.index("reasoning") < prop_keys.index("score")
+    assert req_keys.index("reasoning") < req_keys.index("score")
+    assert "evidence_quote" in prop_keys
+    assert "evidence_quote" in req_keys
+    assert schema["additionalProperties"] is False
+
+
+def test_answer_judge_evaluator_routing_quote_verification_and_cost() -> None:
+    from evals.judge import AnswerJudgeEvaluator
+
+    captured_prompts: list[str] = []
+
+    class StubJudge:
+        def __init__(self, responses: list[LLMResponse]) -> None:
+            self._responses = list(responses)
+
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            del system, temperature
+            captured_prompts.append(prompt)
+            return self._responses.pop(0)
+
+    # 1. Valid pass with verbatim evidence quote -> passed=True + cost recorded
+    stub = StubJudge(
+        [
+            LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": (
+                            "Matches reference direction (/users/me before /users/{user_id})."
+                        ),
+                        "evidence_quote": "/users/me must be declared before /users/{user_id}",
+                        "score": True,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=400,
+                output_tokens=60,
+            ),
+            # 2. Claimed score=True but fabricated quote -> downgraded to False
+            LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": "Claimed correct.",
+                        "evidence_quote": "completely fabricated quote not in candidate",
+                        "score": True,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=300,
+                output_tokens=50,
+            ),
+        ]
+    )
+    evaluator = AnswerJudgeEvaluator(
+        judge_client=stub,
+        judge_model="models/gemini-3.1-flash-lite",
+        judge_provider="gemini",
+    )
+
+    # Skips must_refuse and score_mode=facts when score_all_answerable=False
+    assert evaluator.evaluate(_make_example(must_refuse=True), _make_result("no")).status == "na"
+    assert (
+        evaluator.evaluate(
+            _make_example(score_mode=ScoreMode.FACTS), _make_result("ordered")
+        ).status
+        == "na"
+    )
+    assert len(captured_prompts) == 0
+
+    good_ans = "Declare /users/me must be declared before /users/{user_id}."
+    s_pass = evaluator.evaluate(
+        _make_example(score_mode=ScoreMode.JUDGE_ONLY), _make_result(good_ans)
+    )
+    assert s_pass.status == "scored"
+    assert s_pass.passed is True
+    assert s_pass.score == 1.0
+    assert s_pass.metadata["downgraded"] is False
+    assert s_pass.metadata["input_tokens"] == 400
+    assert s_pass.metadata["output_tokens"] == 60
+    assert s_pass.metadata["estimated_cost_usd"] > 0.0
+
+    s_downgrade = evaluator.evaluate(
+        _make_example(score_mode=ScoreMode.FACTS_PLUS_JUDGE),
+        _make_result("Declare /users/{user_id} before /users/me."),
+    )
+    assert s_downgrade.status == "scored"
+    assert s_downgrade.passed is False
+    assert s_downgrade.score == 0.0
+    assert s_downgrade.metadata["claimed_score"] is True
+    assert s_downgrade.metadata["downgraded"] is True
+
+
+def test_answer_judge_forwards_structured_response_format_to_openai_client() -> None:
+    from evals.judge import ANSWER_JUDGE_RESPONSE_FORMAT, AnswerJudgeEvaluator
+
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "reasoning": "Accurate.",
+                                    "evidence_quote": "/users/me before /users/{user_id}",
+                                    "score": True,
+                                }
+                            )
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 30},
+            },
+        )
+
+    client = OpenAIClient(
+        model="models/gemini-3.1-flash-lite",
+        api_key="test-key",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    ev = AnswerJudgeEvaluator(
+        judge_client=client,
+        judge_model="models/gemini-3.1-flash-lite",
+        judge_provider="gemini",
+    )
+    score = ev.evaluate(
+        _make_example(),
+        _make_result("Always declare /users/me before /users/{user_id}."),
+    )
+    assert score.passed is True
+    assert seen_bodies[0]["response_format"] == ANSWER_JUDGE_RESPONSE_FORMAT
+
+
+def test_run_judge_controls_checks_both_sensitivity_and_specificity() -> None:
+    from evals.judge import AnswerJudgeEvaluator, run_judge_controls
+
+    dev_examples = load_dataset(Path("evals/datasets/fastapi_qa_dev.jsonl"))
+    neg_raw = json.loads(Path("tests/negative_controls.json").read_text(encoding="utf-8"))
+    by_id = {ex.id: ex for ex in dev_examples}
+
+    class ControlStubJudge:
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            del system, temperature
+            # Extract candidate answer block to quote verbatim when positive control
+            cand_marker = "Candidate answer:\n"
+            cand = prompt.split(cand_marker, 1)[1].strip()
+            pos_ids = ("fastapi-07", "fastapi-29", "fastapi-30", "fastapi-32")
+            is_pos = any(cand == by_id[nid].reference_answer for nid in pos_ids)
+            quote = cand[:40] if is_pos else ""
+            return LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": "Matches reference." if is_pos else "Reversed/wrong premise.",
+                        "evidence_quote": quote,
+                        "score": is_pos,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=200,
+                output_tokens=40,
+            )
+
+    evaluator = AnswerJudgeEvaluator(
+        judge_client=ControlStubJudge(),
+        judge_model="models/gemini-3.1-flash-lite",
+        judge_provider="gemini",
+    )
+    report = run_judge_controls(evaluator=evaluator, dev_examples=dev_examples)
+    assert report.specificity_total == len(neg_raw) == 5
+    assert report.specificity_rejected == 5
+    assert report.specificity == 1.0
+    assert report.sensitivity_total == 4
+    assert report.sensitivity_accepted == 4
+    assert report.sensitivity == 1.0
+    assert report.total_input_tokens == 9 * 200
+    assert report.total_output_tokens == 9 * 40
+    assert report.judge_cost_usd > 0.0

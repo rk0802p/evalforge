@@ -90,7 +90,12 @@ MODEL_PRICING: dict[str, tuple[float, float]] = {
     "openai/gpt-oss-120b": (0.15, 0.60),
     "qwen/qwen3.8-27b": (0.10, 0.30),
     "gemini-3.5-flash-lite": (0.075, 0.30),
+    "models/gemini-3.5-flash-lite": (0.075, 0.30),
+    "gemini-3.1-flash-lite": (0.075, 0.30),
+    "models/gemini-3.1-flash-lite": (0.075, 0.30),
     "gemini-3-flash-preview": (0.15, 0.60),
+    # Backup judge (Mistral Large 1T tier list estimate as of 2026-12-09)
+    "mistralai/mistral-large-4-1t-a52b": (2.00, 6.00),
     # Explicit 0.0 entries for local/free-tier and test stub models
     "llama3.2": (0.0, 0.0),  # Local Ollama inference ($0.00 API cost)
     "fake-model": (0.0, 0.0),  # Unit-test stub ($0.00)
