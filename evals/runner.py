@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import statistics
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -398,6 +401,94 @@ def run_evaluation(
     out_path = experiments_dir / f"{run_hash}_{slug}.json"
     out_path.write_text(report.model_dump_json(indent=2), encoding="utf-8", newline="\n")
     return report, out_path
+
+
+def compute_noise_floor_summary(report_paths: list[Path]) -> dict[str, Any]:
+    """Compute mean/SD of answer_passed, per-example flip frequencies, and hash checks."""
+    reports = [json.loads(p.read_text(encoding="utf-8")) for p in report_paths]
+    config_hashes = list(dict.fromkeys(str(r.get("config_hash", "")) for r in reports))
+    run_hashes = list(dict.fromkeys(str(r.get("run_hash", "")) for r in reports))
+
+    run_summaries: list[dict[str, Any]] = []
+    rates: list[float] = []
+    counts: list[int] = []
+    per_ex_verdicts: dict[str, list[bool]] = {}
+    per_ex_answers: dict[str, list[str]] = {}
+
+    for p, rep in zip(report_paths, reports, strict=True):
+        summary = rep.get("summary", {})
+        eligible = int(summary.get("answer_eligible_count", 0))
+        passed_cnt = int(summary.get("answer_passed_count", 0))
+        rate = float(
+            summary.get(
+                "answer_passed_rate",
+                (passed_cnt / eligible) if eligible else 0.0,
+            )
+        )
+        rates.append(rate)
+        counts.append(passed_cnt)
+        run_summaries.append(
+            {
+                "path": str(p),
+                "config_hash": rep.get("config_hash", ""),
+                "run_hash": rep.get("run_hash", ""),
+                "answer_passed_count": passed_cnt,
+                "answer_eligible_count": eligible,
+                "answer_passed_rate": round(rate, 4),
+                "faithfulness": summary.get("faithfulness"),
+                "total_cost_with_judge_usd": summary.get("total_cost_with_judge_usd"),
+            }
+        )
+        for row in rep.get("results", []):
+            eid = str(row["example_id"])
+            per_ex_answers.setdefault(eid, []).append(str(row.get("answer", "")))
+            ap = row.get("answer_passed")
+            if ap is not None:
+                per_ex_verdicts.setdefault(eid, []).append(bool(ap))
+
+    n_runs = len(reports)
+    per_example_flips: dict[str, dict[str, Any]] = {}
+    flaky_ids: list[str] = []
+    for eid, verdicts in per_ex_verdicts.items():
+        p_cnt = sum(1 for v in verdicts if v)
+        f_cnt = len(verdicts) - p_cnt
+        is_flaky = len(set(verdicts)) > 1
+        if is_flaky:
+            flaky_ids.append(eid)
+        per_example_flips[eid] = {
+            "pass_count": p_cnt,
+            "fail_count": f_cnt,
+            "total_runs": len(verdicts),
+            "flaky": is_flaky,
+            "pass_rate": round(p_cnt / len(verdicts), 4) if verdicts else 0.0,
+        }
+
+    exact_stable_cnt = sum(
+        1 for answers in per_ex_answers.values() if len(set(answers)) == 1
+    )
+    rate_mean = round(statistics.mean(rates), 4) if rates else 0.0
+    rate_sd = round(statistics.stdev(rates), 4) if len(rates) > 1 else 0.0
+    count_mean = round(statistics.mean(counts), 4) if counts else 0.0
+    count_sd = round(statistics.stdev(counts), 4) if len(counts) > 1 else 0.0
+
+    return {
+        "n_runs": n_runs,
+        "config_hashes": config_hashes,
+        "config_hash_identical": len(config_hashes) == 1 and n_runs > 0,
+        "run_hashes": run_hashes,
+        "run_hash_identical": len(run_hashes) == 1 and n_runs > 0,
+        "answer_passed_rate_mean": rate_mean,
+        "answer_passed_rate_sd": rate_sd,
+        "answer_passed_count_mean": count_mean,
+        "answer_passed_count_sd": count_sd,
+        "flaky_count": len(flaky_ids),
+        "answerable_count": len(per_ex_verdicts),
+        "flaky_ids": sorted(flaky_ids),
+        "exact_text_stability_count": exact_stable_cnt,
+        "total_examples": len(per_ex_answers),
+        "per_example_flips": per_example_flips,
+        "run_summaries": run_summaries,
+    }
 
 
 def main() -> None:

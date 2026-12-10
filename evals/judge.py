@@ -12,8 +12,14 @@ from pydantic import BaseModel, Field, ValidationError
 from app.config import PRICE_TABLE_DATE, estimate_cost_usd
 from app.llm import LLMClient, OpenAIClient, create_llm_client
 from app.rag import RAGResult
+from app.vector_store import DocumentChunk, RetrievedChunk
 from evals.datasets import load_dataset
-from evals.evaluators import EvalScore, quote_in_contexts
+from evals.evaluators import (
+    EvalScore,
+    FactRecallEvaluator,
+    quote_in_contexts,
+    resolve_answer_passed,
+)
 from evals.faithfulness import extract_json, json_schema_response_format
 from evals.schema import EvalExample, ScoreMode
 
@@ -378,14 +384,155 @@ def run_judge_controls(
     )
 
 
+def rescore_report_with_judge(
+    report_path: Path,
+    *,
+    dataset_path: Path = DEFAULT_DEV_DATASET_PATH,
+    judge_client: LLMClient | None = None,
+    judge_provider: str = PINNED_JUDGE_PROVIDER,
+    judge_model: str = PINNED_JUDGE_MODEL,
+) -> dict[str, Any]:
+    """Read-only re-scoring of cached answers in a saved report using AnswerJudgeEvaluator."""
+    report_data = json.loads(report_path.read_text(encoding="utf-8"))
+    by_id = {ex.id: ex for ex in load_dataset(dataset_path)}
+    fact_eval = FactRecallEvaluator()
+    judge_eval = AnswerJudgeEvaluator(
+        judge_client=judge_client,
+        judge_provider=judge_provider,
+        judge_model=judge_model,
+    )
+
+    per_example: list[dict[str, Any]] = []
+    answer_passed_cnt = 0
+    answer_eligible_cnt = 0
+    facts_passed_cnt = 0
+    facts_total_cnt = 0
+    judge_scored_cnt = 0
+    judge_passed_cnt = 0
+    total_in = 0
+    total_out = 0
+
+    for row in report_data.get("results", []):
+        eid = str(row["example_id"])
+        ex = by_id[eid]
+        ctxs = [
+            RetrievedChunk(
+                chunk=DocumentChunk(chunk_id=f"{eid}::c{i}", text=str(txt), source="cached"),
+                score=1.0,
+            )
+            for i, txt in enumerate(row.get("retrieved_contexts", []))
+        ]
+        rag_res = RAGResult(
+            query=ex.question,
+            answer=str(row.get("answer", "")),
+            refused=bool(row.get("refused", False)),
+            cited_section_ids=list(row.get("cited_section_ids", [])),
+            schema_valid=bool(row.get("schema_valid", True)),
+            retrieved_chunks=ctxs,
+            config_hash=str(report_data.get("config_hash", "")),
+            latency_ms=float(row.get("latency_ms", 0.0)),
+        )
+        f_score = fact_eval.evaluate(ex, rag_res)
+        j_score = judge_eval.evaluate(ex, rag_res)
+        j_meta = j_score.metadata
+        in_tok = int(j_meta.get("input_tokens", 0))
+        out_tok = int(j_meta.get("output_tokens", 0))
+        total_in += in_tok
+        total_out += out_tok
+
+        fact_passed_val = f_score.passed
+        judge_passed_val = j_score.passed if j_score.status == "scored" else None
+        unified_passed = resolve_answer_passed(
+            ex.score_mode,
+            fact_passed=fact_passed_val,
+            judge_passed=judge_passed_val,
+        )
+        if not ex.must_refuse and unified_passed is not None:
+            answer_eligible_cnt += 1
+            if unified_passed:
+                answer_passed_cnt += 1
+            if ex.score_mode == ScoreMode.FACTS:
+                facts_total_cnt += 1
+                if fact_passed_val:
+                    facts_passed_cnt += 1
+        if j_score.status == "scored":
+            judge_scored_cnt += 1
+            if j_score.passed:
+                judge_passed_cnt += 1
+
+        per_example.append(
+            {
+                "example_id": eid,
+                "score_mode": ex.score_mode.value,
+                "must_refuse": ex.must_refuse,
+                "refused": rag_res.refused,
+                "fact_passed": fact_passed_val,
+                "judge_status": j_score.status,
+                "judge_passed": judge_passed_val,
+                "judge_downgraded": bool(j_meta.get("downgraded", False)),
+                "judge_reasoning": str(j_meta.get("reasoning", "")),
+                "answer_passed": unified_passed,
+                "prior_answer_passed": row.get("answer_passed"),
+            }
+        )
+
+    judge_cost = estimate_cost_usd(judge_model, total_in, total_out)
+    return {
+        "source_report": str(report_path),
+        "source_run_hash": report_data.get("run_hash", ""),
+        "source_config_hash": report_data.get("config_hash", ""),
+        "judge_provider": judge_provider,
+        "judge_model": judge_model,
+        "answer_passed_count": answer_passed_cnt,
+        "answer_eligible_count": answer_eligible_cnt,
+        "answer_passed_rate": (
+            round(answer_passed_cnt / answer_eligible_cnt, 4) if answer_eligible_cnt else 0.0
+        ),
+        "facts_mode_passed": facts_passed_cnt,
+        "facts_mode_total": facts_total_cnt,
+        "judge_scored_count": judge_scored_cnt,
+        "judge_passed_count": judge_passed_cnt,
+        "judge_input_tokens": total_in,
+        "judge_output_tokens": total_out,
+        "judge_cost_usd": judge_cost,
+        "results": per_example,
+    }
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run AnswerJudgeEvaluator calibration controls.")
+    parser = argparse.ArgumentParser(description="Run AnswerJudgeEvaluator controls or re-scoring.")
     parser.add_argument("--judge-provider", default=PINNED_JUDGE_PROVIDER)
     parser.add_argument("--judge-model", default=PINNED_JUDGE_MODEL)
     parser.add_argument("--negative-controls", type=Path, default=DEFAULT_NEGATIVE_CONTROLS_PATH)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DEV_DATASET_PATH)
+    parser.add_argument("--rescore", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+
+    if args.rescore is not None:
+        summary = rescore_report_with_judge(
+            report_path=args.rescore,
+            dataset_path=args.dataset,
+            judge_provider=args.judge_provider,
+            judge_model=args.judge_model,
+        )
+        print(
+            f"Rescored [{summary['source_run_hash']}] with "
+            f"{summary['judge_provider']} / {summary['judge_model']}: "
+            f"answer_passed={summary['answer_passed_count']}/{summary['answer_eligible_count']} "
+            f"({summary['answer_passed_rate']:.4f}), "
+            f"facts={summary['facts_mode_passed']}/{summary['facts_mode_total']}, "
+            f"judge={summary['judge_passed_count']}/{summary['judge_scored_count']}, "
+            f"cost=${summary['judge_cost_usd']:.6f}"
+        )
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(
+                json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        return
 
     evaluator = AnswerJudgeEvaluator(
         judge_provider=args.judge_provider,

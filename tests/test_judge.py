@@ -289,3 +289,137 @@ def test_run_judge_controls_checks_both_sensitivity_and_specificity() -> None:
     assert report.total_input_tokens == 9 * 200
     assert report.total_output_tokens == 9 * 40
     assert report.judge_cost_usd > 0.0
+
+
+def test_rescore_report_with_judge_reads_cached_answers_and_computes_cost(tmp_path: Path) -> None:
+    from evals.judge import rescore_report_with_judge
+
+    ds_path = tmp_path / "dev.jsonl"
+    ex1 = _make_example("ex-facts", score_mode=ScoreMode.FACTS, required_facts=["422"])
+    ex2 = _make_example("ex-judge", score_mode=ScoreMode.JUDGE_ONLY, required_facts=["order"])
+    ex3 = _make_example("ex-ref", must_refuse=True)
+    ds_path.write_text(
+        "\n".join(ex.model_dump_json() for ex in (ex1, ex2, ex3)) + "\n",
+        encoding="utf-8",
+    )
+
+    rep_path = tmp_path / "old_report.json"
+    rep_path.write_text(
+        json.dumps(
+            {
+                "run_hash": "a04fa68fdb58",
+                "config_hash": "d08e225992fb",
+                "results": [
+                    {
+                        "example_id": "ex-facts",
+                        "answer": "FastAPI returns 422.",
+                        "refused": False,
+                        "cited_section_ids": ["tutorial/path-params.md#order-matters"],
+                        "retrieved_contexts": ["FastAPI returns 422."],
+                    },
+                    {
+                        "example_id": "ex-judge",
+                        "answer": "Declare /users/me before /users/{user_id}.",
+                        "refused": False,
+                        "cited_section_ids": ["tutorial/path-params.md#order-matters"],
+                        "retrieved_contexts": ["Declare /users/me before /users/{user_id}."],
+                    },
+                    {
+                        "example_id": "ex-ref",
+                        "answer": "I don't know.",
+                        "refused": True,
+                        "cited_section_ids": [],
+                        "retrieved_contexts": [],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _StubJudge:
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            del prompt, system, temperature
+            return LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": "Correct route ordering.",
+                        "evidence_quote": "Declare /users/me before /users/{user_id}.",
+                        "score": True,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=250,
+                output_tokens=45,
+            )
+
+    res = rescore_report_with_judge(
+        report_path=rep_path,
+        dataset_path=ds_path,
+        judge_client=_StubJudge(),
+        judge_provider="gemini",
+        judge_model="models/gemini-3.1-flash-lite",
+    )
+    assert res["source_run_hash"] == "a04fa68fdb58"
+    assert res["answer_passed_count"] == 2
+    assert res["answer_eligible_count"] == 2
+    assert res["answer_passed_rate"] == 1.0
+    assert res["facts_mode_passed"] == 1
+    assert res["facts_mode_total"] == 1
+    assert res["judge_cost_usd"] > 0.0
+
+
+def test_compute_noise_floor_summary_mean_sd_flips_and_hash_consistency(tmp_path: Path) -> None:
+    from evals.runner import compute_noise_floor_summary
+
+    paths: list[Path] = []
+    # 3 runs over 2 answerable items + 1 must_refuse:
+    # item A passes [T, F, T] (flaky), item B passes [T, T, T] (stable)
+    run_specs = [
+        [True, True],
+        [False, True],
+        [True, True],
+    ]
+    for i, (a_ok, b_ok) in enumerate(run_specs):
+        p = tmp_path / f"run_{i}.json"
+        p.write_text(
+            json.dumps(
+                {
+                    "config_hash": "d08e225992fb",
+                    "run_hash": "f200117168a5",
+                    "summary": {
+                        "answer_passed_count": float(int(a_ok) + int(b_ok)),
+                        "answer_eligible_count": 2.0,
+                        "answer_passed_rate": (int(a_ok) + int(b_ok)) / 2.0,
+                        "faithfulness": 0.9,
+                        "total_cost_with_judge_usd": 0.01,
+                    },
+                    "results": [
+                        {"example_id": "ex-a", "answer": f"ans-{i}", "answer_passed": a_ok},
+                        {"example_id": "ex-b", "answer": "stable", "answer_passed": b_ok},
+                        {"example_id": "ex-ref", "answer": "I don't know.", "answer_passed": None},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        paths.append(p)
+
+    nf = compute_noise_floor_summary(paths)
+    assert nf["n_runs"] == 3
+    assert nf["config_hash_identical"] is True
+    assert nf["run_hash_identical"] is True
+    assert nf["config_hashes"] == ["d08e225992fb"]
+    assert nf["answer_passed_rate_mean"] == 0.8333
+    assert nf["answer_passed_rate_sd"] > 0.0
+    assert nf["flaky_count"] == 1
+    assert nf["flaky_ids"] == ["ex-a"]
+    assert nf["per_example_flips"]["ex-a"]["pass_count"] == 2
+    assert nf["per_example_flips"]["ex-a"]["fail_count"] == 1
+    assert nf["exact_text_stability_count"] == 2
