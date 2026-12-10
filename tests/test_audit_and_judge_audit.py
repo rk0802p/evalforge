@@ -407,3 +407,168 @@ def test_committed_human_blind_sheet_has_40_claims_and_zero_key_fields() -> None
     assert all(r["audit_id"] in key_by_id for r in sheet)
     n_non_supp = sum(1 for k in key if (not k["judge_verdict"]) or k.get("downgraded", False))
     assert n_non_supp == 20
+
+
+def test_answer_audit_sheet_export_blindness_and_scoring(tmp_path: Path) -> None:
+    dev_rep = tmp_path / "dev_rep.json"
+    test_rep = tmp_path / "test_rep.json"
+    dev_ds = tmp_path / "dev.jsonl"
+    test_ds = tmp_path / "test.jsonl"
+
+    from evals.schema import Category, Difficulty, EvalExample, ScoreMode, Split
+
+    doc_commit = "0124309edd2a59c8413716739e267c4f4e6e2d14"
+    ex_d1 = EvalExample(
+        id="d1",
+        question="Q d1?",
+        reference_answer="Ref d1",
+        expected_behavior="Exp d1",
+        required_facts=["422"],
+        gold_section_ids=["doc.md#s1"],
+        category=Category.FACTUAL_LOOKUP,
+        difficulty=Difficulty.EASY,
+        must_refuse=False,
+        score_mode=ScoreMode.FACTS,
+        split=Split.DEV,
+        docs_commit=doc_commit,
+        created_by="test",
+        dataset_version="1.1.1",
+    )
+    ex_d2 = ex_d1.model_copy(update={"id": "d2", "score_mode": ScoreMode.JUDGE_ONLY})
+    ex_t1 = ex_d1.model_copy(update={"id": "t1", "split": Split.TEST})
+    dev_ds.write_text(
+        ex_d1.model_dump_json() + "\n" + ex_d2.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+    test_ds.write_text(ex_t1.model_dump_json() + "\n", encoding="utf-8")
+
+    dev_rep.write_text(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "example_id": "d1",
+                        "query": "Q d1?",
+                        "answer": "422",
+                        "refused": False,
+                        "answer_passed": True,
+                        "retrieved_contexts": ["ctx d1"],
+                        "scores": [
+                            {"metric": "fact_recall", "passed": True, "status": "scored"},
+                            {"metric": "answer_judge", "passed": True, "status": "scored"},
+                        ],
+                    },
+                    {
+                        "example_id": "d2",
+                        "query": "Q d2?",
+                        "answer": "wrong",
+                        "refused": False,
+                        "answer_passed": False,
+                        "retrieved_contexts": ["ctx d2"],
+                        "scores": [
+                            {"metric": "fact_recall", "passed": None, "status": "na"},
+                            {"metric": "answer_judge", "passed": False, "status": "scored"},
+                        ],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    test_rep.write_text(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "example_id": "t1",
+                        "query": "Q t1?",
+                        "answer": "bad",
+                        "refused": False,
+                        "answer_passed": False,
+                        "retrieved_contexts": ["ctx t1"],
+                        "scores": [
+                            {"metric": "fact_recall", "passed": False, "status": "scored"},
+                            {"metric": "answer_judge", "passed": False, "status": "scored"},
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    sheet, key = judge_audit.export_answer_audit_sheet(
+        sources=[(dev_rep, dev_ds, "dev"), (test_rep, test_ds, "test")],
+        seed=42,
+    )
+    assert len(sheet) == 3
+    assert len(key) == 3
+    allowed_fields = {
+        "audit_id",
+        "example_id",
+        "split",
+        "question",
+        "reference_answer",
+        "retrieved_contexts",
+        "answer",
+        "annotator_verdict",
+    }
+    for row in sheet:
+        assert set(row.keys()) == allowed_fields
+        assert row["annotator_verdict"] is None
+
+    # Fill labels: d1=True, d2=False, t1=True (so fact_matcher/judge has TP=1, TN=1, FN=1, FP=0)
+    sheet_path = tmp_path / "sheet.json"
+    key_path = tmp_path / "key.json"
+    verdict_map = {"d1": True, "d2": False, "t1": True}
+    for row in sheet:
+        row["annotator_verdict"] = verdict_map[row["example_id"]]
+    sheet_path.write_text(json.dumps(sheet), encoding="utf-8")
+    key_path.write_text(json.dumps(key), encoding="utf-8")
+
+    scored = judge_audit.score_answer_audit_sheet(sheet_path, key_path)
+    jva = scored["judge_vs_annotator"]
+    assert jva["total"] == 3
+    assert jva["sensitivity"] == 0.5
+    assert jva["specificity"] == 1.0
+    assert jva["confusion_matrix"] == {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "tn": 1,
+    }
+    fva = scored["fact_matcher_vs_annotator"]
+    assert fva["total"] == 2
+    assert fva["sensitivity"] == 0.5
+    base = scored["always_pass_baseline"]
+    assert base["sensitivity"] == 1.0
+    assert base["specificity"] == 0.0
+    assert base["agree"] == 2
+
+
+def test_committed_answer_audit_sheet_has_40_rows_and_zero_key_fields() -> None:
+    from collections import Counter
+
+    sheet_path = Path("evals/probes/answer_audit_sheet_human.json")
+    key_path = Path("evals/probes/answer_audit_sheet_human_key.json")
+    assert sheet_path.exists()
+    assert key_path.exists()
+    sheet = json.loads(sheet_path.read_text(encoding="utf-8"))
+    key = json.loads(key_path.read_text(encoding="utf-8"))
+    assert len(sheet) == 40
+    assert len(key) == 40
+    assert Counter(r["split"] for r in sheet) == {"dev": 29, "test": 11}
+    allowed_fields = {
+        "audit_id",
+        "example_id",
+        "split",
+        "question",
+        "reference_answer",
+        "retrieved_contexts",
+        "answer",
+        "annotator_verdict",
+    }
+    for row in sheet:
+        assert set(row.keys()) == allowed_fields
+        assert row["annotator_verdict"] is None
+    assert {r["audit_id"] for r in sheet} == {k["audit_id"] for k in key}

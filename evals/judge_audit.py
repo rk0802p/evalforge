@@ -22,12 +22,15 @@ DEFAULT_FAITHFULNESS = Path("experiments/faithfulness_crosscheck_dev.json")
 DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
 DEFAULT_TEST_FAITHFULNESS = Path("experiments/faithfulness_test.json")
 DEFAULT_TEST_EXPERIMENT = Path("experiments/8a583dad5615_20261210T142321Z.json")
+DEFAULT_DEV_CLI_REPORT = Path("experiments/cli_noise_floor/f200117168a5_20261210T220614Z.json")
 DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
 DEFAULT_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet.json")
 DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_key.json")
 DEFAULT_CLAIM_CLAUDE_LABELS = Path("evals/probes/claim_audit_labels_claude.json")
 DEFAULT_HUMAN_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet_human.json")
 DEFAULT_HUMAN_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_human_key.json")
+DEFAULT_HUMAN_ANSWER_SHEET = Path("evals/probes/answer_audit_sheet_human.json")
+DEFAULT_HUMAN_ANSWER_KEY = Path("evals/probes/answer_audit_sheet_human_key.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -462,11 +465,154 @@ def score_claim_audit_sheet(
     }
 
 
+def export_answer_audit_sheet(
+    sources: list[tuple[Path, Path, str]] | None = None,
+    *,
+    seed: int = 42,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Export shuffled blind answer-audit sheet and separate key for 29 dev + 11 test rows."""
+    resolved_sources = sources or [
+        (DEFAULT_DEV_CLI_REPORT, Path("evals/datasets/fastapi_qa_dev.jsonl"), "dev"),
+        (DEFAULT_TEST_EXPERIMENT, Path("evals/datasets/fastapi_qa_test.jsonl"), "test"),
+    ]
+    combined: list[dict[str, Any]] = []
+    for rep_path, ds_path, split_name in resolved_sources:
+        rep = json.loads(rep_path.read_text(encoding="utf-8"))
+        by_id = {ex.id: ex for ex in load_dataset(ds_path)}
+        for row in rep.get("results", []):
+            eid = str(row["example_id"])
+            ex = by_id[eid]
+            score_map = {s["metric"]: s for s in row.get("scores", [])}
+            fact_score = score_map.get("fact_recall", {})
+            judge_score = score_map.get("answer_judge", {})
+            abs_score = score_map.get("abstention_accuracy", {})
+            schema_score = score_map.get("schema_citation", {})
+            combined.append(
+                {
+                    "audit_id": eid,
+                    "example_id": eid,
+                    "split": split_name,
+                    "question": ex.question,
+                    "reference_answer": ex.reference_answer,
+                    "retrieved_contexts": list(row.get("retrieved_contexts", [])),
+                    "answer": str(row.get("answer", "")),
+                    "must_refuse": ex.must_refuse,
+                    "score_mode": ex.score_mode.value,
+                    "fact_passed": (
+                        fact_score.get("passed")
+                        if fact_score.get("status") == "scored"
+                        else None
+                    ),
+                    "judge_passed": (
+                        judge_score.get("passed")
+                        if judge_score.get("status") == "scored"
+                        else None
+                    ),
+                    "answer_passed": row.get("answer_passed"),
+                    "abstention_passed": abs_score.get("passed"),
+                    "schema_valid": schema_score.get("passed", row.get("schema_valid")),
+                    "refused": bool(row.get("refused", False)),
+                }
+            )
+
+    random.Random(seed).shuffle(combined)
+    blind_rows = [
+        {
+            "audit_id": item["audit_id"],
+            "example_id": item["example_id"],
+            "split": item["split"],
+            "question": item["question"],
+            "reference_answer": item["reference_answer"],
+            "retrieved_contexts": item["retrieved_contexts"],
+            "answer": item["answer"],
+            "annotator_verdict": None,
+        }
+        for item in combined
+    ]
+    key_rows = [
+        {
+            "audit_id": item["audit_id"],
+            "example_id": item["example_id"],
+            "split": item["split"],
+            "must_refuse": item["must_refuse"],
+            "score_mode": item["score_mode"],
+            "fact_passed": item["fact_passed"],
+            "judge_passed": item["judge_passed"],
+            "answer_passed": item["answer_passed"],
+            "abstention_passed": item["abstention_passed"],
+            "schema_valid": item["schema_valid"],
+            "refused": item["refused"],
+        }
+        for item in combined
+    ]
+    return blind_rows, key_rows
+
+
+def _score_answer_pair_metrics(pairs: list[tuple[bool, bool]]) -> dict[str, Any]:
+    """Compute confusion counts, sensitivity, specificity, agreement, and kappa."""
+    raw, kappa = cohen_kappa(pairs)
+    tp = sum(1 for pred, gold in pairs if pred and gold)
+    fp = sum(1 for pred, gold in pairs if pred and not gold)
+    fn = sum(1 for pred, gold in pairs if not pred and gold)
+    tn = sum(1 for pred, gold in pairs if not pred and not gold)
+    pos_total = tp + fn
+    neg_total = tn + fp
+    return {
+        "agree": tp + tn,
+        "total": len(pairs),
+        "percent_agreement": round(raw * 100.0, 2),
+        "cohen_kappa": kappa,
+        "sensitivity": round(tp / pos_total, 4) if pos_total else None,
+        "specificity": round(tn / neg_total, 4) if neg_total else None,
+        "confusion_matrix": {"tp": tp, "fp": fp, "fn": fn, "tn": tn},
+    }
+
+
+def score_answer_audit_sheet(
+    sheet_path: Path = DEFAULT_HUMAN_ANSWER_SHEET,
+    key_path: Path = DEFAULT_HUMAN_ANSWER_KEY,
+) -> dict[str, Any]:
+    """Join labeled answer_audit sheet with key; score judge & fact matcher vs human."""
+    sheet_rows = json.loads(sheet_path.read_text(encoding="utf-8"))
+    key_rows = json.loads(key_path.read_text(encoding="utf-8"))
+    key_by_id = {row["audit_id"]: row for row in key_rows}
+
+    labeled = [row for row in sheet_rows if row.get("annotator_verdict") is not None]
+    judge_pairs: list[tuple[bool, bool]] = []
+    fact_pairs: list[tuple[bool, bool]] = []
+    unified_pairs: list[tuple[bool, bool]] = []
+    baseline_pairs: list[tuple[bool, bool]] = []
+
+    for row in labeled:
+        aid = row["audit_id"]
+        if aid not in key_by_id:
+            raise KeyError(f"Missing audit_id {aid!r} in key file {key_path}")
+        krow = key_by_id[aid]
+        human = bool(row["annotator_verdict"])
+        baseline_pairs.append((True, human))
+        if krow.get("judge_passed") is not None:
+            judge_pairs.append((bool(krow["judge_passed"]), human))
+        if krow.get("fact_passed") is not None:
+            fact_pairs.append((bool(krow["fact_passed"]), human))
+        if krow.get("answer_passed") is not None:
+            unified_pairs.append((bool(krow["answer_passed"]), human))
+
+    return {
+        "n_labeled": len(labeled),
+        "judge_vs_annotator": _score_answer_pair_metrics(judge_pairs),
+        "fact_matcher_vs_annotator": _score_answer_pair_metrics(fact_pairs),
+        "unified_vs_annotator": _score_answer_pair_metrics(unified_pairs),
+        "always_pass_baseline": _score_answer_pair_metrics(baseline_pairs),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Blind audit of closed-book judge or faithfulness claims."
     )
-    parser.add_argument("--mode", choices=["closed_book", "claims"], default="closed_book")
+    parser.add_argument(
+        "--mode", choices=["closed_book", "claims", "answers"], default="closed_book"
+    )
     parser.add_argument("--results", type=Path, default=DEFAULT_RESULTS)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--faithfulness-path", type=Path, default=DEFAULT_FAITHFULNESS)
@@ -482,6 +628,34 @@ def main() -> int:
     args = parser.parse_args()
 
     out_path = args.out or (DEFAULT_CLAIM_OUT if args.mode == "claims" else DEFAULT_OUT)
+
+    if args.score and args.mode == "answers":
+        sheet_path = args.out or DEFAULT_HUMAN_ANSWER_SHEET
+        sibling_key = sheet_path.with_name(sheet_path.stem + "_key.json")
+        key_path = args.key or (sibling_key if sibling_key.exists() else DEFAULT_HUMAN_ANSWER_KEY)
+        if not sheet_path.exists() or not key_path.exists():
+            print(f"Missing sheet ({sheet_path}) or key ({key_path})")
+            return 1
+        print(json.dumps(score_answer_audit_sheet(sheet_path, key_path), indent=2))
+        return 0
+
+    if args.export and args.mode == "answers":
+        sheet_path = args.out or DEFAULT_HUMAN_ANSWER_SHEET
+        key_path = args.key or sheet_path.with_name(sheet_path.stem + "_key.json")
+        blind_rows, key_rows = export_answer_audit_sheet()
+        sheet_path.parent.mkdir(parents=True, exist_ok=True)
+        sheet_path.write_text(
+            json.dumps(blind_rows, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        key_path.write_text(
+            json.dumps(key_rows, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        print(f"Exported {len(blind_rows)} blind answers to {sheet_path} (key: {key_path})")
+        return 0
 
     if args.score and args.mode == "claims":
         sheet_path = args.out or DEFAULT_CLAIM_CLAUDE_LABELS
