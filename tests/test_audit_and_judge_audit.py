@@ -572,3 +572,35 @@ def test_committed_answer_audit_sheet_has_40_rows_and_zero_key_fields() -> None:
         assert set(row.keys()) == allowed_fields
         assert row["annotator_verdict"] is None
     assert {r["audit_id"] for r in sheet} == {k["audit_id"] for k in key}
+
+
+def test_score_stratified_claim_sheet_reports_two_stratum_rates_not_overall_accuracy(
+    tmp_path: Path,
+) -> None:
+    sheet_path = tmp_path / "sheet40.json"
+    key_path = tmp_path / "sheet40_key.json"
+    sheet_rows = [
+        {"audit_id": "c1", "claim_type": "api_parameter", "annotator_verdict": True},
+        {"audit_id": "c2", "claim_type": "api_parameter", "annotator_verdict": False},
+        {"audit_id": "c3", "claim_type": "behavioral", "annotator_verdict": False},
+        {"audit_id": "c4", "claim_type": "behavioral", "annotator_verdict": False},
+        {"audit_id": "c5", "claim_type": "behavioral", "annotator_verdict": True},
+    ]
+    key_rows = [
+        {"audit_id": "c1", "judge_verdict": True},
+        {"audit_id": "c2", "judge_verdict": True},
+        {"audit_id": "c3", "judge_verdict": False},
+        {"audit_id": "c4", "judge_verdict": False},
+        {"audit_id": "c5", "judge_verdict": False},
+    ]
+    sheet_path.write_text(json.dumps(sheet_rows), encoding="utf-8")
+    key_path.write_text(json.dumps(key_rows), encoding="utf-8")
+
+    res = judge_audit.score_stratified_claim_audit_sheet(sheet_path, key_path)
+    assert "overall_accuracy" not in res
+    assert "percent_agreement" not in res
+    assert res["n_labeled"] == 5
+    # Supported stratum (c1=T, c2=F -> 1/2 = 0.5)
+    assert res["supported_stratum"] == {"agree": 1, "total": 2, "rate": 0.5}
+    # Unsupported stratum (c3=F, c4=F, c5=T -> 2/3 = 0.6667)
+    assert res["unsupported_stratum"] == {"agree": 2, "total": 3, "rate": 0.6667}

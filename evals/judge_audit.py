@@ -606,6 +606,51 @@ def score_answer_audit_sheet(
     }
 
 
+def score_stratified_claim_audit_sheet(
+    sheet_path: Path = DEFAULT_HUMAN_CLAIM_SHEET,
+    key_path: Path = DEFAULT_HUMAN_CLAIM_KEY,
+) -> dict[str, Any]:
+    """Score a stratified 50/50 claim audit as two separate stratum rates (no overall accuracy)."""
+    sheet_rows = json.loads(sheet_path.read_text(encoding="utf-8"))
+    key_rows = json.loads(key_path.read_text(encoding="utf-8"))
+    key_by_id = {row["audit_id"]: row for row in key_rows}
+
+    labeled = [row for row in sheet_rows if row.get("annotator_verdict") is not None]
+    supp_agree = 0
+    supp_total = 0
+    unsupp_agree = 0
+    unsupp_total = 0
+
+    for row in labeled:
+        aid = row["audit_id"]
+        if aid not in key_by_id:
+            raise KeyError(f"Missing audit_id {aid!r} in key file {key_path}")
+        judge_v = bool(key_by_id[aid]["judge_verdict"])
+        human_v = bool(row["annotator_verdict"])
+        if judge_v:
+            supp_total += 1
+            if human_v:
+                supp_agree += 1
+        else:
+            unsupp_total += 1
+            if not human_v:
+                unsupp_agree += 1
+
+    return {
+        "n_labeled": len(labeled),
+        "supported_stratum": {
+            "agree": supp_agree,
+            "total": supp_total,
+            "rate": round(supp_agree / supp_total, 4) if supp_total else None,
+        },
+        "unsupported_stratum": {
+            "agree": unsupp_agree,
+            "total": unsupp_total,
+            "rate": round(unsupp_agree / unsupp_total, 4) if unsupp_total else None,
+        },
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Blind audit of closed-book judge or faithfulness claims."
@@ -658,6 +703,17 @@ def main() -> int:
         return 0
 
     if args.score and args.mode == "claims":
+        if args.stratified:
+            sheet_path = args.out or DEFAULT_HUMAN_CLAIM_SHEET
+            sibling_key = sheet_path.with_name(sheet_path.stem + "_key.json")
+            key_path = args.key or (
+                sibling_key if sibling_key.exists() else DEFAULT_HUMAN_CLAIM_KEY
+            )
+            if not sheet_path.exists() or not key_path.exists():
+                print(f"Missing sheet ({sheet_path}) or key ({key_path})")
+                return 1
+            print(json.dumps(score_stratified_claim_audit_sheet(sheet_path, key_path), indent=2))
+            return 0
         sheet_path = args.out or DEFAULT_CLAIM_CLAUDE_LABELS
         sibling_key = sheet_path.with_name(sheet_path.stem + "_key.json")
         key_path = args.key or (sibling_key if sibling_key.exists() else DEFAULT_CLAIM_KEY)
