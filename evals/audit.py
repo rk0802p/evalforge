@@ -103,7 +103,7 @@ def main() -> None:
         )
 
     args.log.parent.mkdir(parents=True, exist_ok=True)
-    args.log.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+    args.log.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8", newline="\n")
     print("\nEvaluator-vs-Human Agreement:")
     for metric, (agree, total) in compute_agreement(entries).items():
         pct = (agree / total) if total else 0.0

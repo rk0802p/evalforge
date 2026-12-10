@@ -1,5 +1,7 @@
 # evalforge
 
+[![CI](https://github.com/rk0802p/LLM-Evaluation-Pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/rk0802p/LLM-Evaluation-Pipeline/actions/workflows/ci.yml)
+
 Reproducible LLM evaluation pipeline for RAG Q&A systems.
 
 ## Corpus Source

@@ -280,7 +280,7 @@ def run_evaluation(
     experiments_dir.mkdir(parents=True, exist_ok=True)
     slug = now.strftime("%Y%m%dT%H%M%SZ")
     out_path = experiments_dir / f"{run_hash}_{slug}.json"
-    out_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    out_path.write_text(report.model_dump_json(indent=2), encoding="utf-8", newline="\n")
     return report, out_path
 
 

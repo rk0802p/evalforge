@@ -216,6 +216,7 @@ def _save_cache(cache_path: Path | None, cache: dict[str, Any]) -> None:
     cache_path.write_text(
         json.dumps(cache, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -541,7 +542,11 @@ def main() -> None:
         max_workers=args.max_workers,
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    out_path.write_text(
+        report.model_dump_json(indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     _print_summary(report)
     print(f"\nSaved sidecar results to {out_path}")
 

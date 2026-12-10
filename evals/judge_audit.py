@@ -279,10 +279,14 @@ def main() -> int:
         ]
         sheet_path.parent.mkdir(parents=True, exist_ok=True)
         sheet_path.write_text(
-            json.dumps(blind_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(blind_rows, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
         key_path.write_text(
-            json.dumps(key_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(key_rows, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
         n_sup = sum(1 for r in key_rows if r["judge_verdict"])
         n_unsup = len(key_rows) - n_sup
@@ -332,7 +336,9 @@ def main() -> int:
             labeled.append(row)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(
-            json.dumps(labeled, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(labeled, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
         print("\nClaim audit agreement summary:")
         print(json.dumps(compute_claim_audit_agreement(labeled), indent=2))
@@ -364,7 +370,11 @@ def main() -> int:
         labeled.append(row)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(labeled, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_path.write_text(
+        json.dumps(labeled, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     print("\nAgreement summary:")
     print(json.dumps(compute_judge_audit_agreement(labeled), indent=2))
     return 0

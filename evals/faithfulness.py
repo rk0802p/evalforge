@@ -280,3 +280,43 @@ def score_faithfulness(
         input_tokens=in_tok,
         output_tokens=out_tok,
     )
+
+
+def _rank_with_ties(values: list[float]) -> list[float]:
+    """Compute 1-based average ranks with tie handling."""
+    indexed = sorted(enumerate(values), key=lambda pair: pair[1])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(indexed):
+        j = i + 1
+        while j < len(indexed) and indexed[j][1] == indexed[i][1]:
+            j += 1
+        avg_rank = (i + 1 + j) / 2.0
+        for k in range(i, j):
+            ranks[indexed[k][0]] = avg_rank
+        i = j
+    return ranks
+
+
+def compute_spearman_non_tied(
+    ours_vals: list[float],
+    ragas_vals: list[float],
+) -> dict[str, float | int]:
+    """Compute Spearman rho on non-tied rows (excluding pairs where both == 1.0)."""
+    non_tied = [
+        (o, g)
+        for o, g in zip(ours_vals, ragas_vals, strict=True)
+        if not (o == 1.0 and g == 1.0)
+    ]
+    n = len(non_tied)
+    if n < 2:
+        return {"n_non_tied": n, "rho": 0.0}
+    rx = _rank_with_ties([p[0] for p in non_tied])
+    ry = _rank_with_ties([p[1] for p in non_tied])
+    mx = sum(rx) / n
+    my = sum(ry) / n
+    num = sum((a - mx) * (b - my) for a, b in zip(rx, ry, strict=True))
+    den_x = sum((a - mx) ** 2 for a in rx) ** 0.5
+    den_y = sum((b - my) ** 2 for b in ry) ** 0.5
+    rho = (num / (den_x * den_y)) if den_x > 0.0 and den_y > 0.0 else 0.0
+    return {"n_non_tied": n, "rho": round(rho, 4)}

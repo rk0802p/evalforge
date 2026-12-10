@@ -1,6 +1,7 @@
 {
   "dataset_version": "1.1.1",
   "docs_commit": "0124309edd2a59c8413716739e267c4f4e6e2d14",
+  "hash_normalization": "lf",
   "files": {
     "fastapi_qa_dev.jsonl": "600907eaea3082d11040d8595982fdca2ab2612aa19d9b4143dc5e6d4251a167",
     "fastapi_qa_test.jsonl": "99570728abf4abe489cb0b1853305de4118cbd89171ed1ed6a6ecb50a1f89417"

@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -33,4 +33,21 @@ jobs:
         run: mypy app evals tests
 
       - name: Run tests
-        run: pytest --cov=app --cov=evals --cov-report=term-missing
+        run: pytest --cov=app --cov=evals --cov-report=term-missing --cov-fail-under=65
+
+      - name: Validate datasets and manifest
+        run: python -m evals.validate
+
+      - name: Check tracked text files for CRLF
+        run: |
+          if git ls-files --eol | grep -E "i/crlf|w/crlf"; then
+            echo "Found CRLF line endings in tracked text files"
+            exit 1
+          fi
+
+      - name: History-wide secret scan
+        run: |
+          if git log --all -p | grep -E "gsk_[A-Za-z0-9]{16,}|nvapi-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}" | grep -vE "gsk_1234567890abcdefghijklmnop|AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3nam|nvapi-1234567890abcdefghijklmnopqr"; then
+            echo "Potential secret found in git history"
+            exit 1
+          fi

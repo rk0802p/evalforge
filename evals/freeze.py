@@ -39,6 +39,7 @@ def freeze_manifest(
     manifest: dict[str, object] = {
         "dataset_version": version,
         "docs_commit": docs_commit,
+        "hash_normalization": "lf",
         "files": {
             "fastapi_qa_dev.jsonl": dev_hash,
             "fastapi_qa_test.jsonl": test_hash,

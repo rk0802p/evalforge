@@ -122,6 +122,7 @@ class OpenAICompatibleEmbedder:
         self._cache_path.write_text(
             json.dumps(self._cache),
             encoding="utf-8",
+            newline="\n",
         )
 
     @staticmethod

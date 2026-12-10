@@ -405,7 +405,7 @@ def main() -> int:
 
     out_payload = {"reports": reports, "paired_diffs": paired_diffs}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"Saved retrieval grid report -> {args.out}")
     return 0
 
