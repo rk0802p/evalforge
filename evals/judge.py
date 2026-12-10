@@ -499,6 +499,69 @@ def rescore_report_with_judge(
     }
 
 
+def measure_judge_variance(
+    report_path: Path,
+    *,
+    dataset_path: Path = DEFAULT_DEV_DATASET_PATH,
+    n_repeats: int = 3,
+    judge_client: LLMClient | None = None,
+    judge_provider: str = PINNED_JUDGE_PROVIDER,
+    judge_model: str = PINNED_JUDGE_MODEL,
+) -> dict[str, Any]:
+    """Re-judge cached report answers N times and report per-example agreement/flips."""
+    runs = [
+        rescore_report_with_judge(
+            report_path=report_path,
+            dataset_path=dataset_path,
+            judge_client=judge_client,
+            judge_provider=judge_provider,
+            judge_model=judge_model,
+        )
+        for _ in range(n_repeats)
+    ]
+    per_ex_verdicts: dict[str, list[bool]] = {}
+    for run in runs:
+        for row in run["results"]:
+            if row["judge_status"] == "scored" and row["judge_passed"] is not None:
+                per_ex_verdicts.setdefault(str(row["example_id"]), []).append(
+                    bool(row["judge_passed"])
+                )
+
+    per_example: dict[str, dict[str, Any]] = {}
+    unanimous_cnt = 0
+    flaky_ids: list[str] = []
+    for eid, verdicts in per_ex_verdicts.items():
+        p_cnt = sum(1 for v in verdicts if v)
+        unanimous = len(set(verdicts)) == 1
+        if unanimous:
+            unanimous_cnt += 1
+        else:
+            flaky_ids.append(eid)
+        maj = max(p_cnt, len(verdicts) - p_cnt)
+        per_example[eid] = {
+            "verdicts": verdicts,
+            "pass_count": p_cnt,
+            "fail_count": len(verdicts) - p_cnt,
+            "unanimous": unanimous,
+            "agreement_rate": round(maj / len(verdicts), 4) if verdicts else 0.0,
+        }
+
+    total_scored = len(per_example)
+    total_cost = round(sum(float(r["judge_cost_usd"]) for r in runs), 8)
+    return {
+        "source_report": str(report_path),
+        "judge_provider": judge_provider,
+        "judge_model": judge_model,
+        "n_repeats": n_repeats,
+        "judge_scored_examples": total_scored,
+        "unanimous_count": unanimous_cnt,
+        "unanimous_rate": round(unanimous_cnt / total_scored, 4) if total_scored else 0.0,
+        "flaky_ids": sorted(flaky_ids),
+        "total_judge_cost_usd": total_cost,
+        "per_example": per_example,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run AnswerJudgeEvaluator controls or re-scoring.")
     parser.add_argument("--judge-provider", default=PINNED_JUDGE_PROVIDER)
@@ -506,8 +569,32 @@ def main() -> None:
     parser.add_argument("--negative-controls", type=Path, default=DEFAULT_NEGATIVE_CONTROLS_PATH)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DEV_DATASET_PATH)
     parser.add_argument("--rescore", type=Path, default=None)
+    parser.add_argument("--variance-repeats", type=int, default=1)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+
+    if args.rescore is not None and args.variance_repeats > 1:
+        summary = measure_judge_variance(
+            report_path=args.rescore,
+            dataset_path=args.dataset,
+            n_repeats=args.variance_repeats,
+            judge_provider=args.judge_provider,
+            judge_model=args.judge_model,
+        )
+        print(
+            f"Judge variance ({args.variance_repeats}x) [{summary['judge_model']}]: "
+            f"unanimous={summary['unanimous_count']}/{summary['judge_scored_examples']} "
+            f"({summary['unanimous_rate']:.4f}), flaky={summary['flaky_ids']}, "
+            f"cost=${summary['total_judge_cost_usd']:.6f}"
+        )
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(
+                json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        return
 
     if args.rescore is not None:
         summary = rescore_report_with_judge(

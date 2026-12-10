@@ -423,3 +423,90 @@ def test_compute_noise_floor_summary_mean_sd_flips_and_hash_consistency(tmp_path
     assert nf["per_example_flips"]["ex-a"]["pass_count"] == 2
     assert nf["per_example_flips"]["ex-a"]["fail_count"] == 1
     assert nf["exact_text_stability_count"] == 2
+
+
+def test_measure_judge_variance_reports_agreement_and_flips(tmp_path: Path) -> None:
+    from evals.judge import measure_judge_variance
+
+    ds_path = tmp_path / "dev.jsonl"
+    ex1 = _make_example("ex-j1", score_mode=ScoreMode.JUDGE_ONLY, required_facts=["order"])
+    ex2 = _make_example("ex-j2", score_mode=ScoreMode.FACTS_PLUS_JUDGE, required_facts=["order"])
+    ds_path.write_text(
+        ex1.model_dump_json() + "\n" + ex2.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+
+    rep_path = tmp_path / "cached.json"
+    rep_path.write_text(
+        json.dumps(
+            {
+                "run_hash": "f200117168a5",
+                "config_hash": "d08e225992fb",
+                "results": [
+                    {
+                        "example_id": "ex-j1",
+                        "answer": "Declare /users/me before /users/{user_id}.",
+                        "refused": False,
+                        "cited_section_ids": ["tutorial/path-params.md#order-matters"],
+                        "retrieved_contexts": ["Order matters."],
+                    },
+                    {
+                        "example_id": "ex-j2",
+                        "answer": "Declare /users/me before /users/{user_id}.",
+                        "refused": False,
+                        "cited_section_ids": ["tutorial/path-params.md#order-matters"],
+                        "retrieved_contexts": ["Order matters."],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _FlippingJudge:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(
+            self,
+            prompt: str,
+            system: str | None = None,
+            temperature: float = 0.0,
+        ) -> LLMResponse:
+            del prompt, system, temperature
+            self.calls += 1
+            # ex-j1 (odd calls 1,3,5): [T, T, T]; ex-j2 (even calls 2,4,6): [T, F, T]
+            score = bool(self.calls % 2 == 1 or self.calls != 4)
+            quote = "Declare /users/me before /users/{user_id}." if score else ""
+            return LLMResponse(
+                content=json.dumps(
+                    {
+                        "reasoning": "Checked order.",
+                        "evidence_quote": quote,
+                        "score": score,
+                    }
+                ),
+                model="models/gemini-3.1-flash-lite",
+                provider="gemini",
+                input_tokens=100,
+                output_tokens=20,
+            )
+
+    res = measure_judge_variance(
+        report_path=rep_path,
+        dataset_path=ds_path,
+        n_repeats=3,
+        judge_client=_FlippingJudge(),
+        judge_provider="gemini",
+        judge_model="models/gemini-3.1-flash-lite",
+    )
+    assert res["n_repeats"] == 3
+    assert res["judge_scored_examples"] == 2
+    assert res["unanimous_count"] == 1
+    assert res["unanimous_rate"] == 0.5
+    assert res["flaky_ids"] == ["ex-j2"]
+    assert res["per_example"]["ex-j1"]["verdicts"] == [True, True, True]
+    assert res["per_example"]["ex-j1"]["unanimous"] is True
+    assert res["per_example"]["ex-j2"]["verdicts"] == [True, False, True]
+    assert res["per_example"]["ex-j2"]["unanimous"] is False
+    assert res["total_judge_cost_usd"] > 0.0
