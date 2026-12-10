@@ -12,3 +12,7 @@ repos:
         additional_dependencies:
           - pydantic>=2.7.0
           - types-PyYAML>=6.0.12
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks

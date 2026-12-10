@@ -3,6 +3,7 @@
 ## 1.1.1 (2026-12-09)
 - `dev`-only matcher variant repair (facts changed after inspecting `dev` outputs; no edits to `test` split): added `"in the order"`, `"order they are defined"`, `"route first"`, `"/users/me") before` to `fastapi-07` variants, and `"simple (singular) type"` to `fastapi-32` variants.
 - Manifest SHA-256 hashes normalized to canonical LF (`\n`) for cross-platform CI reproducibility (hashing protocol change only; zero dataset row changes).
+- **Amendment (2026-12-10, hashing protocol):** Added `hash_normalization: "lf"` to `evals/manifest.json` and normalized `\r\n` -> `\n` in `evals/freeze.py` and `tests/test_schema_and_manifest.py` (protocol change only; zero dataset rows changed).
 - **Facts frozen as of `1.1.1`:** further edits only for demonstrably wrong facts, each logged in this changelog.
 
 ## 1.1.0 (2026-12-09)
@@ -11,7 +12,7 @@
 - Added hard `reference_answer` self-pass gate, discrimination lint (with explicit waivers for `fastapi-11` `Path` and `fastapi-37` `@app.`), and cross-match info lint in `evals/validate.py`.
 
 ## 1.0.1 (2026-12-09)
-- fact repair, no scored runs yet (replaced arbitrary identifier `required_facts` in `fastapi-17`, `fastapi-33`, `fastapi-34`, `fastapi-38`, `fastapi-39` with documented FastAPI concepts/APIs).
+- Fact repair after inspecting closed-book probe outputs (which included `test`-split rows such as `fastapi-38`); no RAG scored runs yet. Replaced arbitrary identifier `required_facts` in `fastapi-17`, `fastapi-33`, `fastapi-34`, `fastapi-38`, `fastapi-39` with documented FastAPI concepts/APIs.
 
 ## 1.0.0 (2026-12-09)
 - Expanded and reviewed full 40-example golden dataset across 25 pinned FastAPI documentation pages (`0124309edd2a59c8413716739e267c4f4e6e2d14`).
