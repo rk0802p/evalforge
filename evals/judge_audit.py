@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,14 @@ DEFAULT_CACHE = Path("evals/probes/.cache_openai_gpt-oss-20b.json")
 DEFAULT_OUT = Path("evals/probes/judge_audit_labels.json")
 DEFAULT_FAITHFULNESS = Path("experiments/faithfulness_crosscheck_dev.json")
 DEFAULT_EXPERIMENT = Path("experiments/a04fa68fdb58_20261209T123423Z.json")
+DEFAULT_TEST_FAITHFULNESS = Path("experiments/faithfulness_test.json")
+DEFAULT_TEST_EXPERIMENT = Path("experiments/8a583dad5615_20261210T142321Z.json")
 DEFAULT_CLAIM_OUT = Path("evals/probes/claim_audit_labels.json")
 DEFAULT_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet.json")
 DEFAULT_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_key.json")
 DEFAULT_CLAIM_CLAUDE_LABELS = Path("evals/probes/claim_audit_labels_claude.json")
+DEFAULT_HUMAN_CLAIM_SHEET = Path("evals/probes/claim_audit_sheet_human.json")
+DEFAULT_HUMAN_CLAIM_KEY = Path("evals/probes/claim_audit_sheet_human_key.json")
 
 
 def cohen_kappa(pairs: list[tuple[bool, bool]]) -> tuple[float, float]:
@@ -183,6 +188,137 @@ def sample_claim_audit(
     return rng.sample(pool, min(n_claims, len(pool)))
 
 
+def classify_claim_type(claim: str) -> str:
+    """Tag an atomic claim into a deterministic structural/semantic type."""
+    if re.search(
+        r"async def |def |@app\.|Depends\(|Annotated\[|`|:=|"
+        r"\w+\.\w+\(|\w+: (?:int|str|float|bool)\b",
+        claim,
+    ):
+        return "code_signature"
+    if re.search(
+        r"\b(?:422|500|401|403|404|not|never|cannot|can't|without|"
+        r"prevent|prevents|nothing|swallow|swallowed|error|exception)\b",
+        claim.lower(),
+    ):
+        return "error_or_negation"
+    if re.search(
+        r"\b(?:Query|Path|Body|Cookie|Header|Form|Depends|BaseModel|BackgroundTasks|"
+        r"OAuth2\w*|HTTPException|APIRouter|FastAPI|use_cache|ge|le|gt|lt|"
+        r"min_length|max_length|status_code|response_model|parameter|argument|scope|field|type)\b",
+        claim,
+    ):
+        return "api_parameter"
+    return "behavioral"
+
+
+def sample_stratified_claim_audit(
+    sources: list[tuple[Path, Path, str]] | None = None,
+    *,
+    n_claims: int = 40,
+    max_non_supported: int = 20,
+    max_per_example: int = 2,
+    seed: int = 42,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Sample stratified blind claims (non-supported/downgraded + supported) across splits."""
+    resolved_sources = sources or [
+        (DEFAULT_FAITHFULNESS, DEFAULT_EXPERIMENT, "dev"),
+        (DEFAULT_TEST_FAITHFULNESS, DEFAULT_TEST_EXPERIMENT, "test"),
+    ]
+    non_supported_pool: list[dict[str, Any]] = []
+    supported_pool: list[dict[str, Any]] = []
+
+    for fc_path, exp_path, split_name in resolved_sources:
+        if not fc_path.exists() or not exp_path.exists():
+            continue
+        fc = json.loads(fc_path.read_text(encoding="utf-8"))
+        exp = json.loads(exp_path.read_text(encoding="utf-8"))
+        ex_map = {r["example_id"]: r for r in exp.get("results", [])}
+        for row in fc.get("results", []):
+            if row.get("status") != "scored":
+                continue
+            eid = str(row["example_id"])
+            ctxs = ex_map.get(eid, {}).get("retrieved_contexts", [])
+            for idx, c in enumerate(row.get("claims", [])):
+                verdict = str(c.get("verdict", "unsupported"))
+                downgraded = bool(c.get("downgraded", False))
+                claim_txt = str(c.get("claim", ""))
+                item = {
+                    "audit_id": f"{eid}#c{idx}",
+                    "example_id": eid,
+                    "claim_idx": idx,
+                    "split": split_name,
+                    "query": str(row.get("query", "") or ex_map.get(eid, {}).get("query", "")),
+                    "claim": claim_txt,
+                    "claim_type": classify_claim_type(claim_txt),
+                    "retrieved_contexts": ctxs,
+                    "judge_verdict": verdict == "supported",
+                    "raw_verdict": str(c.get("claimed_verdict", verdict)),
+                    "downgraded": downgraded,
+                    "evidence_quote": str(c.get("evidence_quote", "")),
+                }
+                if verdict != "supported" or downgraded:
+                    non_supported_pool.append(item)
+                else:
+                    supported_pool.append(item)
+
+    rng = random.Random(seed)
+    rng.shuffle(non_supported_pool)
+    rng.shuffle(supported_pool)
+
+    picked: list[dict[str, Any]] = []
+    per_example_counts: Counter[str] = Counter()
+
+    for item in non_supported_pool:
+        if len(picked) >= max_non_supported:
+            break
+        eid = item["example_id"]
+        if per_example_counts[eid] >= max_per_example:
+            continue
+        picked.append(item)
+        per_example_counts[eid] += 1
+
+    for item in supported_pool:
+        if len(picked) >= n_claims:
+            break
+        eid = item["example_id"]
+        if per_example_counts[eid] >= max_per_example:
+            continue
+        picked.append(item)
+        per_example_counts[eid] += 1
+
+    rng.shuffle(picked)
+    blind_rows = [
+        {
+            "audit_id": item["audit_id"],
+            "example_id": item["example_id"],
+            "claim_idx": item["claim_idx"],
+            "split": item["split"],
+            "query": item["query"],
+            "claim": item["claim"],
+            "claim_type": item["claim_type"],
+            "retrieved_chunks": item["retrieved_contexts"],
+            "annotator_verdict": None,
+        }
+        for item in picked
+    ]
+    key_rows = [
+        {
+            "audit_id": item["audit_id"],
+            "example_id": item["example_id"],
+            "claim_idx": item["claim_idx"],
+            "split": item["split"],
+            "claim_type": item["claim_type"],
+            "judge_verdict": item["judge_verdict"],
+            "raw_verdict": item["raw_verdict"],
+            "downgraded": item["downgraded"],
+            "evidence_quote": item["evidence_quote"],
+        }
+        for item in picked
+    ]
+    return blind_rows, key_rows
+
+
 def _score_binary_pairs(
     labeled: list[dict[str, Any]],
     verdict_key: str,
@@ -341,6 +477,7 @@ def main() -> int:
     parser.add_argument("--judge-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--export", action="store_true")
+    parser.add_argument("--stratified", action="store_true")
     parser.add_argument("--score", action="store_true")
     args = parser.parse_args()
 
@@ -366,34 +503,39 @@ def main() -> int:
         return 0
 
     if args.export and args.mode == "claims":
-        samples = sample_claim_audit(
-            args.faithfulness_path,
-            args.experiment_path,
-            n_claims=args.n_claims,
-        )
-        sheet_path = args.out or DEFAULT_CLAIM_SHEET
-        key_path = sheet_path.with_name(sheet_path.stem + "_key.json")
-        blind_rows = [
-            {
-                "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
-                "example_id": item["example_id"],
-                "claim_idx": item["claim_idx"],
-                "query": item["query"],
-                "claim": item["claim"],
-                "evidence_quote": item["evidence_quote"],
-                "retrieved_chunks": item["retrieved_contexts"],
-                "annotator_verdict": None,
-            }
-            for item in samples
-        ]
-        key_rows = [
-            {
-                "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
-                "judge_verdict": item["judge_verdict"],
-                "raw_verdict": item["raw_verdict"],
-            }
-            for item in samples
-        ]
+        if args.stratified:
+            sheet_path = args.out or DEFAULT_HUMAN_CLAIM_SHEET
+            key_path = args.key or sheet_path.with_name(sheet_path.stem + "_key.json")
+            blind_rows, key_rows = sample_stratified_claim_audit(n_claims=args.n_claims)
+        else:
+            samples = sample_claim_audit(
+                args.faithfulness_path,
+                args.experiment_path,
+                n_claims=args.n_claims,
+            )
+            sheet_path = args.out or DEFAULT_CLAIM_SHEET
+            key_path = args.key or sheet_path.with_name(sheet_path.stem + "_key.json")
+            blind_rows = [
+                {
+                    "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
+                    "example_id": item["example_id"],
+                    "claim_idx": item["claim_idx"],
+                    "query": item["query"],
+                    "claim": item["claim"],
+                    "evidence_quote": item["evidence_quote"],
+                    "retrieved_chunks": item["retrieved_contexts"],
+                    "annotator_verdict": None,
+                }
+                for item in samples
+            ]
+            key_rows = [
+                {
+                    "audit_id": f"{item['example_id']}#c{item['claim_idx']}",
+                    "judge_verdict": item["judge_verdict"],
+                    "raw_verdict": item["raw_verdict"],
+                }
+                for item in samples
+            ]
         sheet_path.parent.mkdir(parents=True, exist_ok=True)
         sheet_path.write_text(
             json.dumps(blind_rows, indent=2, ensure_ascii=False) + "\n",

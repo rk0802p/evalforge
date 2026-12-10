@@ -6,6 +6,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -272,3 +273,137 @@ def test_judge_audit_reports_always_supported_baseline_annotators_and_pref_postf
         "fastapi-40#c0",
     }
     assert all(c["pre_fix_verdict"] is False and c["post_fix_verdict"] is True for c in changes)
+
+
+def test_stratified_human_claim_sheet_generation_and_blindness(tmp_path: Path) -> None:
+    from collections import Counter
+
+    dev_exp = tmp_path / "dev_exp.json"
+    test_exp = tmp_path / "test_exp.json"
+    dev_fc = tmp_path / "dev_fc.json"
+    test_fc = tmp_path / "test_fc.json"
+
+    def _build_fixture(prefix: str, n_examples: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        exp_rows = []
+        fc_rows = []
+        for ex_i in range(n_examples):
+            eid = f"{prefix}-{ex_i}"
+            exp_rows.append({"example_id": eid, "retrieved_contexts": [f"Context {eid}."]})
+            claims = []
+            for c_i in range(4):
+                # First 2 claims unsupported/downgraded so we test max-2-per-example & cap=20
+                is_neg = c_i < 2
+                claims.append(
+                    {
+                        "claim": (
+                            f"async def f_{ex_i}_{c_i}(): returns 422 error."
+                            if c_i % 2 == 0
+                            else f"FastAPI validates Query parameter {ex_i}_{c_i}."
+                        ),
+                        "verdict": "unsupported" if is_neg else "supported",
+                        "claimed_verdict": (
+                            "supported"
+                            if c_i == 1
+                            else ("unsupported" if is_neg else "supported")
+                        ),
+                        "evidence_quote": "fabricated" if c_i == 1 else f"Context {eid}.",
+                        "downgraded": c_i == 1,
+                    }
+                )
+            fc_rows.append(
+                {
+                    "example_id": eid,
+                    "status": "scored",
+                    "query": f"Question {eid}?",
+                    "claims": claims,
+                }
+            )
+        return {"results": exp_rows}, {"results": fc_rows}
+
+    d_exp_obj, d_fc_obj = _build_fixture("dev", 15)
+    t_exp_obj, t_fc_obj = _build_fixture("test", 8)
+    dev_exp.write_text(json.dumps(d_exp_obj), encoding="utf-8")
+    test_exp.write_text(json.dumps(t_exp_obj), encoding="utf-8")
+    dev_fc.write_text(json.dumps(d_fc_obj), encoding="utf-8")
+    test_fc.write_text(json.dumps(t_fc_obj), encoding="utf-8")
+
+    blind_rows, key_rows = judge_audit.sample_stratified_claim_audit(
+        sources=[(dev_fc, dev_exp, "dev"), (test_fc, test_exp, "test")],
+        n_claims=40,
+        max_non_supported=20,
+        max_per_example=2,
+        seed=42,
+    )
+    assert len(blind_rows) == 40
+    assert len(key_rows) == 40
+    ex_counts = Counter(row["example_id"] for row in blind_rows)
+    assert all(cnt <= 2 for cnt in ex_counts.values())
+
+    forbidden_keys = {
+        "evidence_quote",
+        "judge_verdict",
+        "raw_verdict",
+        "claimed_verdict",
+        "verdict",
+        "downgraded",
+        "evaluator_verdicts",
+        "stratum",
+        "annotator",
+    }
+    for row in blind_rows:
+        assert forbidden_keys.isdisjoint(row.keys())
+        assert row["annotator_verdict"] is None
+        assert row["claim_type"] in {
+            "code_signature",
+            "error_or_negation",
+            "api_parameter",
+            "behavioral",
+        }
+        assert row["split"] in {"dev", "test"}
+
+    key_by_id = {k["audit_id"]: k for k in key_rows}
+    n_unsup_or_dg = sum(
+        1 for k in key_rows if (not k["judge_verdict"]) or k.get("downgraded", False)
+    )
+    assert n_unsup_or_dg == 20
+    # Shuffled: first 20 rows must not all share the same verdict
+    first20_verdicts = {key_by_id[r["audit_id"]]["judge_verdict"] for r in blind_rows[:20]}
+    assert first20_verdicts == {True, False}
+
+
+def test_committed_human_blind_sheet_has_40_claims_and_zero_key_fields() -> None:
+    from collections import Counter
+
+    sheet_path = Path("evals/probes/claim_audit_sheet_human.json")
+    key_path = Path("evals/probes/claim_audit_sheet_human_key.json")
+    assert sheet_path.exists()
+    assert key_path.exists()
+
+    sheet = json.loads(sheet_path.read_text(encoding="utf-8"))
+    key = json.loads(key_path.read_text(encoding="utf-8"))
+    assert len(sheet) == 40
+    assert len(key) == 40
+    assert max(Counter(r["example_id"] for r in sheet).values()) <= 2
+    assert {"dev", "test"}.issubset({r["split"] for r in sheet})
+
+    forbidden_keys = {
+        "evidence_quote",
+        "judge_verdict",
+        "raw_verdict",
+        "claimed_verdict",
+        "verdict",
+        "downgraded",
+        "evaluator_verdicts",
+        "stratum",
+        "annotator",
+        "human_verdict",
+    }
+    for row in sheet:
+        assert forbidden_keys.isdisjoint(row.keys())
+        assert row["annotator_verdict"] is None
+        assert bool(row.get("claim_type"))
+
+    key_by_id = {k["audit_id"]: k for k in key}
+    assert all(r["audit_id"] in key_by_id for r in sheet)
+    n_non_supp = sum(1 for k in key if (not k["judge_verdict"]) or k.get("downgraded", False))
+    assert n_non_supp == 20
