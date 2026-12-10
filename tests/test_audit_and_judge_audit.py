@@ -234,3 +234,32 @@ def test_judge_audit_claims_export_blindness_key_separation_and_score(
         y_j = [bool(key_by_id[r["audit_id"]]) for r in sheet]
         y_h = [bool(r["human_verdict"]) for r in sheet]
         assert round(float(cohen_kappa_score(y_j, y_h)), 4) == jvh["cohen_kappa"]
+
+
+def test_judge_audit_reports_always_supported_baseline_annotators_and_pref_postfix_diff() -> None:
+    res = judge_audit.score_claim_audit_sheet()
+    assert res["n_labeled"] == 30
+    assert res["annotators"] == {"claude": 30}
+    baseline = res["always_supported_baseline"]
+    assert baseline["agree"] == 27
+    assert baseline["total"] == 30
+    assert baseline["percent_agreement"] == 90.0
+    assert baseline["cohen_kappa"] == 0.0
+    assert baseline["confusion_matrix"] == {
+        "both_supported": 27,
+        "judge_supported_human_unsupported": 3,
+        "judge_unsupported_human_supported": 0,
+        "both_unsupported": 0,
+    }
+    changes = res["pre_to_post_fix_changes"]
+    assert len(changes) == 7
+    assert {c["audit_id"] for c in changes} == {
+        "fastapi-09#c0",
+        "fastapi-09#c3",
+        "fastapi-16#c3",
+        "fastapi-29#c0",
+        "fastapi-33#c1",
+        "fastapi-37#c3",
+        "fastapi-40#c0",
+    }
+    assert all(c["pre_fix_verdict"] is False and c["post_fix_verdict"] is True for c in changes)

@@ -64,10 +64,11 @@
   - Pre-normalization snapshot: `ours_mean=0.6755`, `ragas_mean=0.8561`, `Spearman rho=0.6201` (`95% CI [0.2678, 0.8329]`, `p=0.0021`).
   - Post-normalization fix (`docs/EVALUATOR_LOG.md`): `Spearman rho=0.7851` (`n=22`) and `0.5808` on non-tied rows (`n=10`, `p=0.078307`).
 - **Judge Controls (`evals/probes/judge_controls_backup_nvidia.json`):** `models/gemini-3.1-flash-lite` aborted on `503`; backup `nvidia / mistralai/mistral-large-4-1t-a52b` achieved **`5/5` specificity (`100%`)** on `tests/negative_controls.json` and **`4/4` sensitivity (`100%`)** on positive reference controls.
-- **30-Claim Blind Human Audit (`evals/probes/claim_audit_sheet.json`, `evals/probes/claim_audit_results.json`):** `30/30` human labels scored (`27` supported, `3` unsupported). Blind human labels independently validated the `quote_in_contexts` normalization fix — all `7` claims recovered from pre-fix strict-substring downgrades (`fastapi-09#c0, -09#c3, -16#c3, -29#c0, -33#c1, -37#c3, -40#c0`) were labeled `human_verdict=true`:
+- **30-Claim Blind Audit (`evals/probes/claim_audit_sheet.json`, `evals/probes/claim_audit_results.json`, `annotator=claude`):** `30/30` blind labels scored (`27` supported, `3` unsupported; annotated by `claude` in the `human_verdict` field, not an independent human annotator). All `7` claims flipped from pre-fix `False` to post-fix `True` via `quote_in_contexts` normalization (`fastapi-09#c0, -09#c3, -16#c3, -29#c0, -33#c1, -37#c3, -40#c0`) were labeled supported (`always_supported` majority baseline: `27/30 = 90.00%`, $\kappa=0.0000$, `(27, 3, 0, 0)`):
 
   | Evaluator Variant | Agree | `% Agree` | Cohen's $\kappa$ | PABAK | Gwet's AC1 | Confusion `(TP, FP, FN, TN)` |
   |---|---|---|---|---|---|---|
+  | `always_supported` baseline | `27/30` | `90.00%` | `0.0000` | `0.8000` | `0.8895` | `(27, 3, 0, 0)` |
   | Stored key (pre-fix `quote_in_contexts`) | `20/30` | `66.67%` | `0.0196` | `0.3334` | `0.5098` | `(19, 2, 8, 1)` |
   | Post-fix `quote_in_contexts` (`0` API calls) | `27/30` | `90.00%` | `0.3478` | `0.8000` | `0.8820` | `(26, 2, 1, 1)` |
 

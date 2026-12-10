@@ -22,7 +22,7 @@ Reproducible, anti-leakage RAG Q&A evaluation pipeline over a pinned 25-page Fas
 | `answer_passed` (unified) | `18/23` (`78.26%`, Gemini) / `19/23` (Mistral) | `6/9` (`66.67%`, Mistral) | - |
 
 - **Held-Out `test` Failure Taxonomy (`6/9` locked vs. `8/9` secondary diagnostic):** All 3 `test` misses (`fastapi-14, -18, -35`) retrieved `100%` of gold sections. Secondary `nvidia / mistralai/mistral-large-4-1t-a52b` diagnostics classify `fastapi-14` (`"logs nothing"` / `"re-raise"`) and `fastapi-35` (`"yields"`) as lexical matcher false negatives on the untouched `1.1.0` `test` matcher (`passed: true`), leaving `fastapi-18` as the sole genuine model error (`8/9` semantic, `6/9` locked).
-- **30-Claim Blind Human Audit (`evals/probes/claim_audit_results.json`):** Human labels independently validated the `quote_in_contexts` normalization fix, raising judge-vs-human agreement from `20/30` (`66.67%`, PABAK `0.3334`, Gwet's AC1 `0.5098`) to `27/30` (`90.00%`, PABAK `0.8000`, Gwet's AC1 `0.8820`).
+- **30-Claim Blind Audit (`evals/probes/claim_audit_results.json`, `annotator=claude`):** Blind Claude-annotated labels (`27` supported, `3` unsupported; `always_supported` baseline `27/30 = 90.00%`, `kappa=0.0000`) validated the `quote_in_contexts` normalization fix, raising agreement from `20/30` (`66.67%`, `kappa=0.0196`, PABAK `0.3334`, Gwet's AC1 `0.5098`) to `27/30` (`90.00%`, `kappa=0.3478`, PABAK `0.8000`, Gwet's AC1 `0.8820`).
 
 ## Reproducible Commands
 ```bash

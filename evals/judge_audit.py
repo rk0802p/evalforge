@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import random
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -289,10 +290,29 @@ def score_claim_audit_sheet(
         )
 
     labeled = [row for row in merged if row.get("human_verdict") is not None]
+    annotators = dict(Counter(str(row.get("annotator") or "human") for row in labeled))
     stored_metrics, stored_disagreements = _score_binary_pairs(labeled, "judge_verdict")
     postfix_metrics, postfix_disagreements = _score_binary_pairs(labeled, "post_fix_verdict")
+    baseline_rows = [{**row, "always_supported": True} for row in labeled]
+    baseline_metrics, _ = _score_binary_pairs(baseline_rows, "always_supported")
+    changes = [
+        {
+            "audit_id": row.get(
+                "audit_id", f"{row.get('example_id', '')}#c{row.get('claim_idx', '')}"
+            ),
+            "claim": row.get("claim", ""),
+            "evidence_quote": row.get("evidence_quote", ""),
+            "pre_fix_verdict": bool(row["judge_verdict"]),
+            "post_fix_verdict": bool(row["post_fix_verdict"]),
+            "annotator_verdict": bool(row["human_verdict"]),
+            "annotator": str(row.get("annotator") or "human"),
+        }
+        for row in labeled
+        if bool(row["judge_verdict"]) != bool(row["post_fix_verdict"])
+    ]
     return {
         "n_labeled": len(labeled),
+        "annotators": annotators,
         "judge_vs_human": stored_metrics,
         "disagreements": stored_disagreements,
         "stored_key": {**stored_metrics, "disagreements": stored_disagreements},
@@ -300,6 +320,8 @@ def score_claim_audit_sheet(
             **postfix_metrics,
             "disagreements": postfix_disagreements,
         },
+        "always_supported_baseline": baseline_metrics,
+        "pre_to_post_fix_changes": changes,
     }
 
 

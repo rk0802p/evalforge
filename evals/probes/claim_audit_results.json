@@ -1,5 +1,8 @@
 {
   "n_labeled": 30,
+  "annotators": {
+    "claude": 30
+  },
   "judge_vs_human": {
     "agree": 20,
     "total": 30,
@@ -39,7 +42,7 @@
     },
     {
       "audit_id": "fastapi-16#c3",
-      "claim": "Use a tool like Celery for heavy, long\u2011running work.",
+      "claim": "Use a tool like Celery for heavy, long‑running work.",
       "evidence_quote": "If you need to perform heavy background computation and you don't necessarily need it to be run by the same process... you might benefit from using other bigger tools like Celery",
       "judge_verdict": false,
       "human_verdict": true
@@ -125,7 +128,7 @@
       },
       {
         "audit_id": "fastapi-16#c3",
-        "claim": "Use a tool like Celery for heavy, long\u2011running work.",
+        "claim": "Use a tool like Celery for heavy, long‑running work.",
         "evidence_quote": "If you need to perform heavy background computation and you don't necessarily need it to be run by the same process... you might benefit from using other bigger tools like Celery",
         "judge_verdict": false,
         "human_verdict": true
@@ -211,5 +214,85 @@
         "human_verdict": false
       }
     ]
-  }
+  },
+  "always_supported_baseline": {
+    "agree": 27,
+    "total": 30,
+    "percent_agreement": 90.0,
+    "raw_agreement": 0.9,
+    "cohen_kappa": 0.0,
+    "pabak": 0.8,
+    "gwet_ac1": 0.8895,
+    "confusion_matrix": {
+      "both_supported": 27,
+      "judge_supported_human_unsupported": 3,
+      "judge_unsupported_human_supported": 0,
+      "both_unsupported": 0
+    }
+  },
+  "pre_to_post_fix_changes": [
+    {
+      "audit_id": "fastapi-09#c0",
+      "claim": "FastAPI calls the shared sub-dependency only once per request",
+      "evidence_quote": "FastAPI will know to call that sub-dependency only once per request.",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-37#c3",
+      "claim": "The route accepts an item parameter of type Item in the request body.",
+      "evidence_quote": "function parameters that are declared to be Pydantic models should be taken from the request body",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-16#c3",
+      "claim": "Use a tool like Celery for heavy, long‑running work.",
+      "evidence_quote": "If you need to perform heavy background computation and you don't necessarily need it to be run by the same process... you might benefit from using other bigger tools like Celery",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-09#c3",
+      "claim": "Disabling caching forces the sub-dependency to run again for each dependant",
+      "evidence_quote": "in an advanced scenario where you know you need the dependency to be called at every step (possibly multiple times) in the same request instead of using the \"cached\" value, you can set the parameter `use_cache=False` when using `Depends`",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-40#c0",
+      "claim": "Use an Annotated type with Query to declare the query parameter.",
+      "evidence_quote": "Add Query to Annotated in the q parameter",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-33#c1",
+      "claim": "OAuth2PasswordBearer tells FastAPI the app uses OAuth2 and registers the scheme in OpenAPI.",
+      "evidence_quote": "OAuth2PasswordBearer makes FastAPI know that it is a security scheme. So it is added that way to OpenAPI.",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    },
+    {
+      "audit_id": "fastapi-29#c0",
+      "claim": "Declaring the parameter's type as an int in the function signature instructs FastAPI to automatically parse the string from the URL into an int.",
+      "evidence_quote": "FastAPI gives you automatic request \"parsing\".",
+      "pre_fix_verdict": false,
+      "post_fix_verdict": true,
+      "annotator_verdict": true,
+      "annotator": "claude"
+    }
+  ]
 }
