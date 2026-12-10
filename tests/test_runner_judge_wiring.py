@@ -288,3 +288,50 @@ def test_runner_cli_flags_default_dev_v3_and_enable_judge_and_faithfulness(
     assert data["summary"]["judge_cost_usd"] > 0.0
     assert data["summary"]["faithfulness"] == 1.0
     assert data["summary"]["answer_passed_rate"] == 1.0
+
+
+def test_score_saved_report_faithfulness_is_read_only_and_tracks_cost(tmp_path: Path) -> None:
+    from evals.faithfulness import score_saved_report_faithfulness
+
+    report_path = tmp_path / "saved_report.json"
+    original_payload = {
+        "run_hash": "8a583dad5615",
+        "config_hash": "d08e225992fb",
+        "split": "test",
+        "results": [
+            {
+                "example_id": "t1",
+                "query": "What code?",
+                "answer": "FastAPI returns 422.",
+                "refused": False,
+                "retrieved_contexts": ["FastAPI returns 422."],
+            },
+            {
+                "example_id": "t2",
+                "query": "Celery?",
+                "answer": "I don't know.",
+                "refused": True,
+                "retrieved_contexts": ["unrelated"],
+            },
+        ],
+    }
+    raw_text = json.dumps(original_payload, indent=2) + "\n"
+    report_path.write_text(raw_text, encoding="utf-8", newline="\n")
+
+    fake_judge = _FakeJudgeClient()
+    summary = score_saved_report_faithfulness(
+        report_path=report_path,
+        judge_client=fake_judge,
+        judge_provider="gemini",
+        judge_model="models/gemini-3.1-flash-lite",
+    )
+    # Must not modify source artifact
+    assert report_path.read_text(encoding="utf-8") == raw_text
+    assert summary["run_hash"] == "8a583dad5615"
+    assert summary["n_scored"] == 1
+    assert summary["n_refusal_na"] == 1
+    assert summary["error_count"] == 0
+    assert summary["faithfulness_mean"] == 1.0
+    assert summary["judge_input_tokens"] == 350
+    assert summary["judge_output_tokens"] == 55
+    assert summary["judge_cost_usd"] > 0.0

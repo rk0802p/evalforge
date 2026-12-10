@@ -93,7 +93,7 @@
 | `facts`-mode pass rate | `14/16` (`0.8750`) | `4/7` (`0.5714`) | `[0.2505, 0.8418]` |
 | `answer_passed` (unified) | `18/23` (`0.7826`, Gemini) / `19/23` (Mistral) | `6/9` (`0.6667`, Mistral) | `[0.3542, 0.8794]` |
 | 4-cell `(context_support × answer_passed)` | `(17,3,1,2)` (Gemini) / `(18,2,1,2)` (Mistral) | `(6,3,0,0)` (Mistral) | `—` |
-| `faithfulness` | `0.8688` (`n=22`, Gemini 3.1) | `faithfulness_pending_gemini_503` | `—` |
+| `faithfulness` | `0.8688` (`n=22`, Gemini 3.1) | `0.8201` (`n=9`, Gemini 3.1; `40/49` claims, `3` downgraded) | `—` |
 
 ### 5.2 Held-Out `test` Closed-Book Lift (`openai/gpt-oss-20b`, `experiments/test_evaluation_summary.json`)
 
@@ -102,7 +102,7 @@
 | `facts`-mode pass rate | `2/7` (`0.2857`) | `4/7` (`0.5714`) | `+2/7` (`+28.6 pp`) |
 | `must_refuse` recall | `0/2` (`0.0000`) | `2/2` (`1.0000`) | `+2/2` (`+100.0 pp`) |
 | `citations_valid` | `0/11` (`0.0000`) | `11/11` (`1.0000`) | `+11/11` (`+100.0 pp`) |
-| `faithfulness` | `faithfulness_pending_gemini_503` | `faithfulness_pending_gemini_503` | `Pending` |
+| `faithfulness` | `Not run` *(raw answers not saved)* | `0.8201` (`n=9`, Gemini 3.1) | `—` |
 
 *(Note: `test_evaluation_summary.json` persisted boolean `facts_matched`/`refused` per closed-book row without raw answer text, so a secondary judge diagnostic on the 5 closed-book `facts` misses `fastapi-08, -14, -18, -35, -38` was not run.)*
 
@@ -122,7 +122,7 @@ All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/
 
 - **Small `test` Sample Size (`N=11`):** Wide Wilson 95% CIs (`answer_passed` `[0.3542, 0.8794]`, `must_refuse` `[0.3424, 1.0000]`) limit statistical power.
 - **Generator Variance:** Even at `temperature=0.0`, `groq / openai/gpt-oss-20b` exhibited a `34.78%` (`8/23`) `answer_passed` flip rate and `27.59%` (`8/29`) exact-text stability across 3 `dev` runs (`seed` was recorded in config but not yet forwarded during those historical runs; API decoding remains non-deterministic even when `seed` is forwarded on supported providers).
-- **Upstream `503` Outage:** `models/gemini-3.1-flash-lite` returned `503 Service Unavailable` on single-shot probes (`2026-12-10`), leaving `test` faithfulness as `faithfulness_pending_gemini_503` and requiring backup judge `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness scoring.
+- **Upstream `503` Recovery (`test` Faithfulness Completed Read-Only):** `models/gemini-3.1-flash-lite` was temporarily unavailable (`503`) on `2026-12-10` during initial held-out `test` evaluation (requiring backup `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness judging). Subsequent read-only faithfulness scoring on the frozen `experiments/8a583dad5615_20261210T142321Z.json` artifact with `gemini / models/gemini-3.1-flash-lite` succeeded (`0` errors): `faithfulness = 0.8201` across `9/9` answerable items (`2` `must_refuse` NA, `40/49` claims supported, `3` quote-verification downgrades; `11,152` input + `3,973` output tokens = `$0.002028`).
 - **Per-Run Token & Cost Breakdown:**
   - `test` (`N=11`, `8a583dad5615`): `11,929` input + `1,498` output tokens, `0` retries (`0 ms` backoff), **`$0.001344`**, `p50=5110.28 ms`, `p95=8140.34 ms`.
   - `dev` baseline (`N=29`, `a04fa68fdb58`): `29,837` input + `4,130` output tokens, `33` retries (`214,000 ms` backoff), **`$0.003477`**, `p50=8514.58 ms`, `p95=11586.80 ms`.

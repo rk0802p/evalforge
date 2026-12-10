@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.llm import LLMClient, OpenAIClient
+from app.config import estimate_cost_usd
+from app.llm import LLMClient, OpenAIClient, create_llm_client
 from evals.evaluators import quote_in_contexts
 
 CLAIM_DECOMPOSE_SYSTEM = (
@@ -328,3 +331,104 @@ def compute_spearman_non_tied(
     den_y = sum((b - my) ** 2 for b in ry) ** 0.5
     rho = (num / (den_x * den_y)) if den_x > 0.0 and den_y > 0.0 else 0.0
     return {"n_non_tied": n, "rho": round(rho, 4)}
+
+
+def score_saved_report_faithfulness(
+    report_path: Path,
+    *,
+    judge_client: LLMClient | None = None,
+    judge_provider: str = "gemini",
+    judge_model: str = "models/gemini-3.1-flash-lite",
+) -> dict[str, Any]:
+    """Read-only faithfulness scoring over saved answers/contexts in an experiment artifact."""
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    client = judge_client or create_llm_client(judge_provider, judge_model)
+    per_example: list[FaithfulnessResult] = []
+    scored_vals: list[float] = []
+    n_na = 0
+    n_err = 0
+    total_claims = 0
+    total_supported = 0
+    total_downgraded = 0
+    in_tok = 0
+    out_tok = 0
+
+    for row in data.get("results", []):
+        res = score_faithfulness(
+            client,
+            str(row.get("query", "")),
+            str(row.get("answer", "")),
+            [str(c) for c in row.get("retrieved_contexts", [])],
+            refused=bool(row.get("refused", False)),
+            example_id=str(row.get("example_id", "")),
+        )
+        per_example.append(res)
+        in_tok += res.input_tokens
+        out_tok += res.output_tokens
+        if res.status == "scored" and res.score is not None:
+            scored_vals.append(res.score)
+            total_claims += res.claim_count
+            total_supported += res.supported_count
+            total_downgraded += res.downgraded_count
+        elif res.status == "na":
+            n_na += 1
+        else:
+            n_err += 1
+
+    mean_score = round(sum(scored_vals) / len(scored_vals), 4) if scored_vals else 0.0
+    judge_cost = estimate_cost_usd(judge_model, in_tok, out_tok)
+    return {
+        "source_report": str(report_path),
+        "run_hash": data.get("run_hash", ""),
+        "config_hash": data.get("config_hash", ""),
+        "split": data.get("split", ""),
+        "judge_provider": judge_provider,
+        "judge_model": judge_model,
+        "n_total": len(per_example),
+        "n_scored": len(scored_vals),
+        "n_refusal_na": n_na,
+        "error_count": n_err,
+        "faithfulness_mean": mean_score,
+        "claim_count": total_claims,
+        "supported_count": total_supported,
+        "downgraded_count": total_downgraded,
+        "judge_input_tokens": in_tok,
+        "judge_output_tokens": out_tok,
+        "judge_cost_usd": judge_cost,
+        "results": [r.model_dump() for r in per_example],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Read-only atomic-claim faithfulness scoring for a saved experiment artifact."
+    )
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--judge-provider", default="gemini")
+    parser.add_argument("--judge-model", default="models/gemini-3.1-flash-lite")
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+
+    summary = score_saved_report_faithfulness(
+        args.report,
+        judge_provider=args.judge_provider,
+        judge_model=args.judge_model,
+    )
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(
+            json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+    print(
+        f"Faithfulness [{summary['judge_provider']} / {summary['judge_model']}] "
+        f"mean={summary['faithfulness_mean']:.4f} (scored={summary['n_scored']}, "
+        f"na={summary['n_refusal_na']}, errors={summary['error_count']}, "
+        f"claims={summary['supported_count']}/{summary['claim_count']}, "
+        f"downgraded={summary['downgraded_count']}, cost=${summary['judge_cost_usd']:.6f})"
+    )
+
+
+if __name__ == "__main__":
+    main()

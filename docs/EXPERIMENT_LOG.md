@@ -43,5 +43,5 @@
   - `answer_passed` (unified): `6/9 (0.6667, [0.3542, 0.8794])` (`factual_lookup=3/3`, `multi_hop=0/2`, `ambiguous=1/1`, `adversarial=1/1`, `synthesis_long_context=0/1`, `code_formatting=1/1`)
   - `facts`-mode pass rate (`N=7`): `4/7 (0.5714, [0.2505, 0.8418])`
   - `4-cell (context_support × answer_passed)`: `(T,T)=6`, `(T,F)=3`, `(F,T)=0`, `(F,F)=0`.
-  - `faithfulness`: `faithfulness_pending_gemini_503`
+  - `faithfulness` (read-only on frozen `8a583dad5615` via pinned `gemini / models/gemini-3.1-flash-lite`): `0.8201` (`n=9` scored, `2` `na`, `0` errors; `40/49` claims supported, `3` quote-verification downgrades; `11,152` input + `3,973` output tokens, `$0.002028`).
 - **Closed-Book Lift (`test`):** `facts`-mode `CB 2/7 -> RAG 4/7`; `must_refuse` `CB 0/2 -> RAG 2/2`; `citations_valid` `CB 0/11 -> RAG 11/11`.
