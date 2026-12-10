@@ -30,12 +30,12 @@
 - **Result:** **FAIL** — Dense `recall@5 = 0.7174`, RRF `recall@5 = 0.5652`, mean gain `= -0.1522` (`95% paired bootstrap CI = [-0.3043, -0.0217]`), `3` single-hop regressions (`fastapi-02`, `fastapi-29`, `fastapi-39`), `0` gains (`fastapi-15` also dropped `1.0 -> 0.5`).
 - **Per-category `recall@5` (Dense -> RRF):** `adversarial` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `ambiguous` (`n=3`): `0.1667 -> 0.1667` (`+0.0000`); `code_formatting` (`n=3`): `1.0000 -> 0.6667` (`-0.3333`); `factual_lookup` (`n=7`): `0.8571 -> 0.7143` (`-0.1429`); `multi_hop` (`n=4`): `0.7500 -> 0.6250` (`-0.1250`); `synthesis_long_context` (`n=3`): `0.3333 -> 0.3333` (`+0.0000`).
 
-> **Status: Retrieval tuning on `dev` is CLOSED.** Frozen baseline remains `semantic(800)` + `models/gemini-embedding-2` (`k=5`, `section_recall@5 = 0.7174`, `page_recall@5 = 0.9638`, `context_support = 20/23 = 0.8696`).
+> **Status: Retrieval tuning on `dev` is CLOSED.** Frozen baseline remains `semantic(800)` + `models/gemini-embedding-2` (`k=5`, `section_recall@5 = 0.7174`, `page_recall@5_pages = 0.9638`, `page_recall_in_context@5 = 0.8768`, `context_support = 20/23 = 0.8696`).
 
 ## Locked Held-Out `test` Evaluation (`dev-freeze-v3`, `N=11`: `9` answerable, `2` `must_refuse`)
 
 - **Artifact:** `experiments/8a583dad5615_20261210T142321Z.json` (`run_hash=8a583dad5615`, `config_hash=d08e225992fb`, `configs/groq_test_v3.yaml`, `v3.txt`, `groq / openai/gpt-oss-20b`).
-- **Retrieval & Context Support (`N=9` answerable):** `Recall@5 = 0.8333`, `MRR@5 = 0.7593`, `PageR@5 = 1.0000`, `context_support = 9/9 (1.0000, 95% Wilson CI [0.7008, 1.0000])`.
+- **Retrieval & Context Support (`N=9` answerable):** `Recall@5 = 0.8333`, `MRR@5 = 0.7593`, `page_recall@5_pages = 1.0000`, `page_recall_in_context@5 = 1.0000`, `context_support = 9/9 (1.0000, 95% Wilson CI [0.7008, 1.0000])`.
 - **Evaluator Metrics (`judge = nvidia / mistralai/mistral-large-4-1t-a52b`; `models/gemini-3.1-flash-lite` returned `503`):**
   - `schema_citation`: `11/11 (1.0000, [0.7412, 1.0000])`
   - `secret_pii`: `11/11 (1.0000, [0.7412, 1.0000])`

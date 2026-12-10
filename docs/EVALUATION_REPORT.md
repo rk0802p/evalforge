@@ -19,7 +19,7 @@
 
 ### 2.1 Full 2×2 Chunking × Embedding Grid (`experiments/retrieval_grid_dev.json`)
 
-| Embedding Model | Chunker | `Recall@5` (95% CI) | `MRR@5` (95% CI) | `nDCG@5` | `PageR@5` (95% CI) |
+| Embedding Model | Chunker | `Recall@5` (95% CI) | `MRR@5` (95% CI) | `nDCG@5` | `page_recall@5_pages` (95% CI) |
 |---|---|---|---|---|---|
 | `models/gemini-embedding-001` | `fixed(400)` | `0.5362` `[0.3551, 0.7174]` | `0.3942` `[0.2362, 0.5580]` | `0.4049` | `0.9420` `[0.8768, 1.0000]` |
 | `models/gemini-embedding-001` | `semantic(800)` | `0.5870` `[0.4130, 0.7536]` | `0.5319` `[0.3710, 0.6899]` | `0.5004` | `0.9420` `[0.8696, 1.0000]` |
@@ -84,7 +84,8 @@
 |---|---|---|---|
 | `Recall@5` (answerable) | `0.7174` (`n=23`) | `0.8333` (`n=9`) | `—` |
 | `MRR@5` (answerable) | `0.6899` (`n=23`) | `0.7593` (`n=9`) | `—` |
-| `PageR@5` (answerable) | `0.9638` (`n=23`) | `1.0000` (`n=9`) | `—` |
+| `page_recall@5_pages` (top-5 unique pages) | `0.9638` (`n=23`) | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
+| `page_recall_in_context@5` (top-5 chunks) | `0.8768` (`n=23`) | `1.0000` (`n=9`) | `[0.7008, 1.0000]` |
 | `context_support` | `20/23` (`0.8696`) | `9/9` (`1.0000`) | `[0.7008, 1.0000]` |
 | `schema_citation` | `29/29` (`1.0000`) | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |
 | `secret_pii` | `29/29` (`1.0000`) | `11/11` (`1.0000`) | `[0.7412, 1.0000]` |

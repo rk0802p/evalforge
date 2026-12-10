@@ -218,6 +218,9 @@ def test_run_evaluation_wires_judge_faithfulness_and_costs(tmp_path: Path) -> No
     assert report.results[2].answer_passed is None
     assert report.results[0].faithfulness_score == 1.0
     assert report.results[2].faithfulness_status == "na"
+    assert report.results[0].page_recall_in_context_at_5 == 1.0
+    assert "page_recall_in_context@5" in report.summary
+    assert "page_recall@5" not in report.summary
     assert report.summary["answer_passed_count"] == 2.0
     assert report.summary["answer_eligible_count"] == 2.0
     assert report.summary["answer_passed_rate"] == 1.0

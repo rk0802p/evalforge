@@ -242,14 +242,14 @@ def evaluate_retrieval(
         ranked_pages = ranked_unique_page_ids(hits)
         page_r5 = compute_page_recall_at_k(ranked_pages, ex.gold_section_ids, k=5)
         per_ex_page_r5[ex.id] = page_r5
-        per_metric.setdefault("page_recall@5", []).append(page_r5)
+        per_metric.setdefault("page_recall@5_pages", []).append(page_r5)
         ctx_sup = compute_context_support(ex, [h.chunk.text for h in hits[:5]])
         if ctx_sup is not None:
             per_ex_ctx_sup[ex.id] = ctx_sup
             per_metric.setdefault("context_support", []).append(1.0 if ctx_sup else 0.0)
         cat = ex.category.value
         cat_bucket = cat_metrics.setdefault(cat, {})
-        cat_bucket.setdefault("page_recall@5", []).append(page_r5)
+        cat_bucket.setdefault("page_recall@5_pages", []).append(page_r5)
         gold_set = set(ex.gold_section_ids)
 
         # Fixed 3000-char context budget recall
@@ -297,7 +297,9 @@ def evaluate_retrieval(
             "recall@1": round(sum(buckets["recall@1"]) / n_cat, 4) if n_cat else 0.0,
             "recall@3": round(sum(buckets["recall@3"]) / n_cat, 4) if n_cat else 0.0,
             "recall@5": round(sum(buckets["recall@5"]) / n_cat, 4) if n_cat else 0.0,
-            "page_recall@5": round(sum(buckets["page_recall@5"]) / n_cat, 4) if n_cat else 0.0,
+            "page_recall@5_pages": (
+                round(sum(buckets["page_recall@5_pages"]) / n_cat, 4) if n_cat else 0.0
+            ),
             "all_gold_hit@5": round(sum(buckets["all_gold_hit@5"]) / n_cat, 4) if n_cat else 0.0,
             "mrr@5": round(sum(buckets["mrr@5"]) / n_cat, 4) if n_cat else 0.0,
             "ndcg@5": round(sum(buckets["ndcg@5"]) / n_cat, 4) if n_cat else 0.0,

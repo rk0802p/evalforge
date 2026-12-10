@@ -14,7 +14,7 @@ Reproducible, anti-leakage RAG Q&A evaluation pipeline over a pinned 25-page Fas
 
 | Metric | `dev` (`N=29`, `1.1.1`) | Held-Out `test` (`N=11`, `1.1.0`) | Closed-Book `test` Lift |
 |---|---|---|---|
-| `Recall@5` / `PageR@5` (answerable) | `0.7174` / `0.9638` (`n=23`) | `0.8333` / `1.0000` (`n=9`) | - |
+| `Recall@5` / `page_recall@5_pages` / `page_recall_in_context@5` (answerable) | `0.7174` / `0.9638` / `0.8768` (`n=23`) | `0.8333` / `1.0000` / `1.0000` (`n=9`) | - |
 | `context_support` (facts in retrieved text) | `20/23` (`86.96%`) | `9/9` (`100.0%`) | - |
 | `schema_citation` / `secret_pii` | `29/29` / `29/29` | `11/11` / `11/11` | `+11/11` citations |
 | `must_refuse` recall | `6/6` (`100.0%`) | `2/2` (`100.0%`) | `+2/2` (`0/2 -> 2/2`) |

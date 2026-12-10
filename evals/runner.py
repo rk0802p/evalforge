@@ -47,7 +47,7 @@ class ExampleRunResult(BaseModel):
     retrieved_contexts: list[str] = Field(default_factory=list)
     schema_valid: bool = True
     answer_passed: bool | None = None
-    page_recall_at_5: float | None = None
+    page_recall_in_context_at_5: float | None = None
     context_support: bool | None = None
     faithfulness_score: float | None = None
     faithfulness_status: str | None = None
@@ -289,7 +289,7 @@ def run_evaluation(
                 retrieved_contexts=[item.chunk.text for item in rag_result.retrieved_chunks],
                 schema_valid=rag_result.schema_valid,
                 answer_passed=answer_passed,
-                page_recall_at_5=page_recall_val,
+                page_recall_in_context_at_5=page_recall_val,
                 context_support=ctx_support_val,
                 faithfulness_score=faith_score_val,
                 faithfulness_status=faith_status_val,
@@ -330,7 +330,7 @@ def run_evaluation(
             sum(1 for fr in answerable_false_refusals if fr) / len(answerable_false_refusals), 4
         )
     if page_recalls:
-        summary["page_recall@5"] = round(sum(page_recalls) / len(page_recalls), 4)
+        summary["page_recall_in_context@5"] = round(sum(page_recalls) / len(page_recalls), 4)
     if context_supports:
         summary["context_support_rate"] = round(
             sum(1 for cs in context_supports if cs) / len(context_supports), 4

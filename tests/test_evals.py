@@ -962,3 +962,16 @@ def test_page_level_recall_and_context_support() -> None:
     )
     assert compute_context_support(ex, [h.chunk.text for h in hits]) is True
     assert compute_context_support(ex, ["unrelated text"]) is False
+
+    from evals.retrieval_eval import evaluate_retrieval
+
+    rep = evaluate_retrieval(
+        [ex],
+        embedding_provider="hash",
+        embedding_model="hash-256",
+        chunking_strategy="semantic",
+        chunk_size=800,
+    )
+    assert "page_recall@5_pages" in rep.metrics
+    assert "page_recall@5" not in rep.metrics
+    assert "page_recall@5_pages" in rep.by_category["factual_lookup"]
