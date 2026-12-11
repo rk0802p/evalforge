@@ -108,15 +108,18 @@
 
 *(Note: `test_evaluation_summary.json` persisted boolean `facts_matched`/`refused` per closed-book row without raw answer text, so a secondary judge diagnostic on the 5 closed-book `facts` misses `fastapi-08, -14, -18, -35, -38` was not run.)*
 
-### 5.3 Read-Only Failure Taxonomy on the 3 RAG `test` Misses
+### 5.3 Read-Only Failure Taxonomy & Disclosed Matcher False-Reject Limitation
 
-All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/9`). Primary locked scores (`4/7` `facts`, `6/9` unified) are unchanged; a secondary diagnostic with `nvidia / mistralai/mistral-large-4-1t-a52b` (`timeout=180s`) separates model error from lexical matcher strictness:
+All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/9`). **`test` `6/9` (`0.6667`) stays the official frozen result** (`fastapi_qa_test.jsonl` `1.1.0` is untouched); a secondary read-only diagnostic (`nvidia / mistralai/mistral-large-4-1t-a52b`, plus [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md)) separates model errors from lexical matcher false-rejects across both splits:
 
-| ID | Category | Gold Retrieved? | Missed `required_facts` | Secondary Judge | Classification |
-|---|---|---|---|---|---|
-| `fastapi-14` | `multi_hop` | `2/2` | `not have any logs` (wrote `"logs nothing"`), `raise it again` (wrote `"re‑raise"` with U+2011) | `passed: true` | **(c) Lexical matcher false negative** on untouched `1.1.0` `test` matcher |
-| `fastapi-18` | `multi_hop` | `2/2` | `type alias` (incorrectly applied `Depends()` shortcut to plain functions) | `passed: false` | **(a) Genuine model omission/error** |
-| `fastapi-35` | `synthesis_long_context` | `3/3` | `yield` (wrote `"yields"`, blocked by `word_boundary: true`) | `passed: true` | **(c) Lexical matcher false negative** on untouched `1.1.0` `test` matcher |
+| Split | ID | Category | Gold Retrieved? | Missed `required_facts` | Judge Verdict | Classification |
+|---|---|---|---|---|---|---|
+| `dev` | `fastapi-07` | `factual_lookup` (`facts_plus_judge`) | `1/1` | `declared before` (wrote `"declare the specific route /users/me before..."`) | `passed: true` (`models/gemini-3.1-flash-lite`) | **(c) Lexical matcher false-reject** (`facts_plus_judge` failed only on strict `declared before`) |
+| `test` | `fastapi-14` | `multi_hop` | `2/2` | `not have any logs` (wrote `"logs nothing"`), `raise it again` (wrote `"re‑raise"` with U+2011) | `passed: true` (Mistral diagnostic) | **(c) Lexical matcher false-reject** on untouched `1.1.0` `test` matcher |
+| `test` | `fastapi-18` | `multi_hop` | `2/2` | `type alias` (incorrectly applied `Depends()` shortcut to plain functions) | `passed: false` (Mistral diagnostic) | **(a) Genuine model omission/error** |
+| `test` | `fastapi-35` | `synthesis_long_context` | `3/3` | `yield` (wrote `"yields"`, blocked by `word_boundary: true`) | `passed: true` (Mistral diagnostic) | **(c) Lexical matcher false-reject** on untouched `1.1.0` `test` matcher |
+
+> **Disclosed Matcher Limitation & Freeze Policy:** Three observed failures (`fastapi-07` on `dev`; `fastapi-14` and `fastapi-35` on `test`) are lexical matcher false-rejects on inflected or hyphenated wording (`yield`/`yields`, `declared`/`declare ... before`, `re‑raise` U+2011). `test` `6/9` remains the official frozen result, and **any matcher fix will be applied only to `dev` and to the future `1.2.0` dataset**, never retroactively to the frozen `1.1.0` `test` split (see design draft in [MATCHER_DESIGN_NOTE.md](MATCHER_DESIGN_NOTE.md)).
 
 ---
 
