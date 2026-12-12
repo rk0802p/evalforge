@@ -7,7 +7,7 @@
   - **Prompt:** `app/prompts/v3.txt` (bracket-free `path/to/doc.md#section` citations)
   - **Chunker & Index:** `semantic(800)` (fence-aware, heading-aware, `<150`-char neighbor merge, breadcrumb prefix) + `gemini / models/gemini-embedding-2`, `k=5`
   - **Generator:** `groq / openai/gpt-oss-20b` (`temperature=0.0`, `seed=42`)
-- **Dataset (`1.1.1`, `evals/manifest.json`, `hash_normalization: "lf"`):**
+- **Dataset (`1.1.1` on `dev`; `test` rows unchanged since `1.1.0`; `evals/manifest.json`, `hash_normalization: "lf"`):**
   - `docs_commit`: `0124309edd2a59c8413716739e267c4f4e6e2d14`
   - `evals/datasets/fastapi_qa_dev.jsonl`: `600907eaea3082d11040d8595982fdca2ab2612aa19d9b4143dc5e6d4251a167` (`N=29`: `23` answerable, `6` `must_refuse`)
   - `evals/datasets/fastapi_qa_test.jsonl`: `99570728abf4abe489cb0b1853305de4118cbd89171ed1ed6a6ecb50a1f89417` (`N=11`: `9` answerable [`7` `facts`, `1` `judge_only`, `1` `facts_plus_judge`], `2` `must_refuse`)
@@ -17,7 +17,7 @@
 
 ## 2. Retrieval Selection (`dev`, `N=23` answerable)
 
-### 2.1 Full 2×2 Chunking × Embedding Grid (`experiments/retrieval_grid_dev.json`)
+### 2.1 Full 2×2 Chunking × Embedding Grid (`dev`, `n=23` answerable, `experiments/retrieval_grid_dev.json`)
 
 | Embedding Model | Chunker | `Recall@5` (95% CI) | `MRR@5` (95% CI) | `nDCG@5` | `page_recall@5_pages` (95% CI) |
 |---|---|---|---|---|---|
@@ -28,7 +28,7 @@
 
 `models/gemini-embedding-2` + `semantic(800)` also achieved `context_support = 20/23 (0.8696)`.
 
-### 2.2 Rejected Zero-API Retrieval Ablations (`docs/EXPERIMENT_LOG.md`)
+### 2.2 Rejected Zero-API Retrieval Ablations (`dev`, `n=23` answerable, `docs/EXPERIMENT_LOG.md`)
 
 - **Diversity Ablations (vs. Dense `k=5`, `Recall@5 = 0.7174`):**
   - `per_page_cap_2`: `0.6014` (`-0.1159`, `95% CI [-0.2826, +0.0290]`) — **REJECTED**
@@ -115,17 +115,17 @@ All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/
 | Split | ID | Category | Gold Retrieved? | Missed `required_facts` | Judge Verdict | Classification |
 |---|---|---|---|---|---|---|
 | `dev` | `fastapi-07` | `factual_lookup` (`facts_plus_judge`) | `1/1` | `declared before` (wrote `"declare the specific route /users/me before..."`) | `passed: true` (`models/gemini-3.1-flash-lite`) | **(c) Lexical matcher false-reject** (`facts_plus_judge` failed only on strict `declared before`) |
-| `test` | `fastapi-14` | `multi_hop` | `2/2` | `not have any logs` (wrote `"logs nothing"`), `raise it again` (wrote `"re‑raise"` with U+2011) | `passed: true` (Mistral diagnostic) | **(c) Lexical matcher false-reject** on untouched `1.1.0` `test` matcher |
+| `test` | `fastapi-14` | `multi_hop` | `2/2` | `not have any logs` (wrote `"logs nothing"`), `raise it again` (wrote `"re‑raise"` with U+2011) | `passed: true` (Mistral diagnostic) | **(c) Lexical matcher `v1` normalization bug** (`U+2011`) + wording miss on untouched `1.1.0` `test` |
 | `test` | `fastapi-18` | `multi_hop` | `2/2` | `type alias` (incorrectly applied `Depends()` shortcut to plain functions) | `passed: false` (Mistral diagnostic) | **(a) Genuine model omission/error** |
 | `test` | `fastapi-35` | `synthesis_long_context` | `3/3` | `yield` (wrote `"yields"`, blocked by `word_boundary: true`) | `passed: true` (Mistral diagnostic) | **(c) Lexical matcher false-reject** on untouched `1.1.0` `test` matcher |
 
-> **Disclosed Matcher Limitation & Freeze Policy:** Three observed failures (`fastapi-07` on `dev`; `fastapi-14` and `fastapi-35` on `test`) are lexical matcher false-rejects on inflected or hyphenated wording (`yield`/`yields`, `declared`/`declare ... before`, `re‑raise` U+2011). `test` `6/9` remains the official frozen result, and **any matcher fix will be applied only to `dev` and to the future `1.2.0` dataset**, never retroactively to the frozen `1.1.0` `test` split (see design draft in [MATCHER_DESIGN_NOTE.md](MATCHER_DESIGN_NOTE.md)).
+> **Disclosed Matcher Limitation & Freeze Policy:** Three observed failures (`fastapi-07` on `dev`; `fastapi-14` and `fastapi-35` on `test`) stem from lexical matcher `v1` limitations: a Unicode `U+2011` non-breaking hyphen normalization bug (`re‑raise` in `fastapi-14`, now fixed in versioned `matcher_version="v2"` with NFKC + `U+2010..U+2015`/`U+2212` -> `"-"`) and inflected/wording misses (`yield`/`yields`, `declared`/`declare ... before`). `test` `6/9` remains the official frozen result under `v1` (default), and **any matcher fix (`v2` or future lemma rules) applies only to `dev` and the future `1.2.0` dataset**, never retroactively to the frozen `1.1.0` `test` split (see design draft in [MATCHER_DESIGN_NOTE.md](MATCHER_DESIGN_NOTE.md)).
 
 ---
 
 ## 6. Limitations & Cost/Quota Envelope
 
-- **Small `test` Sample Size (`N=11`):** Wide Wilson 95% CIs (`answer_passed` `[0.3542, 0.8794]`, `must_refuse` `[0.3424, 1.0000]`) limit statistical power.
+- **Small `test` Sample Size (`N=11`):** Wide Wilson 95% CIs (`answer_passed` `[0.3542, 0.8794]` at `n=9`, `must_refuse` `[0.3424, 1.0000]` at `n=2`) limit statistical power.
 - **Generator Decoding Non-Determinism:** Forwarding `seed=42` to Groq (`4e62413`) stabilized pass/fail verdicts (`0/23` flips) and lifted exact-text stability from `8/29` (`27.59%`) -> `19/29` (`65.52%`) across 3 CLI runs, yet `10/29` answers still varied slightly in wording (`faithfulness` SD `0.0299`). Provider API decoding at `temperature=0.0, seed=42` remains non-deterministic.
 - **Upstream `503` Recovery (`test` Faithfulness Completed Read-Only):** `models/gemini-3.1-flash-lite` was temporarily unavailable (`503`) on `2026-12-10` during initial held-out `test` evaluation (requiring backup `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness judging). Subsequent read-only faithfulness scoring on the frozen `experiments/8a583dad5615_20261210T142321Z.json` artifact with `gemini / models/gemini-3.1-flash-lite` succeeded (`0` errors): `faithfulness = 0.8201` across `9/9` answerable items (`2` `must_refuse` NA, `40/49` claims supported, `3` quote-verification downgrades; `11,152` input + `3,973` output tokens = `$0.002028`).
 - **Per-Run Token & Cost Breakdown:**
@@ -137,9 +137,37 @@ All 3 `test` misses retrieved 100% of their gold sections (`context_support = 9/
 
 ---
 
-## 7. Historical Pre-Seed Baseline Archive (`a04fa68fdb58`, `2026-12-09`)
+## 7. Threats to Validity, Limitations & Open Gaps
+
+### (A) Measurement Validity
+- **Closed-Book Saturation (`dev`):** On `dev`, closed-book `openai/gpt-oss-20b` achieved `16/16` (`100%`) parametric recall on `facts`-mode items (vs. `14/16` RAG on `a04fa68fdb58` and `15/16` on CLI `dev`), with `23/23` (`100%`) semantic leak overall, limiting `dev` headroom for measuring parametric-vs-retrieved lift.
+- **No Human Labels Yet (LLM-vs-LLM Only):** Zero independent human labels exist yet for claims or answers. The correctness judge (`AnswerJudgeEvaluator`) has only a **9-case smoke check** (`5` negative controls + `4` reference positives), and the 30-claim audit (`evals/probes/claim_audit_labels_claude.json`, `annotator="claude"`) measures LLM-vs-LLM agreement only.
+- **30-Claim Audit Equals Majority Baseline & Saw `evidence_quote`:** Post-fix `quote_in_contexts` agreement (`27/30 = 90.00%`, $\kappa = 0.3478$) **equals the `always_supported` majority baseline** (`27/30 = 90.00%`, $\kappa = 0.0000$), was tuned in-sample on those 30 claims, and the labeler saw `evidence_quote` on `2` claims in the audit sheet.
+- **In-Sample Evaluator Tests & Empty Held-Out Suite:** The 25-case evaluator tests (`tests/test_evaluators_phase3.py`) are in-sample; `tests/heldout/*.json` (`4` evaluator files) currently contain empty/null cases and are skipped by `tests/test_heldout.py` (`make heldout`).
+- **Judge Swap on `test`:** Upstream `503` on `gemini / models/gemini-3.1-flash-lite` required swapping to `nvidia / mistralai/mistral-large-4-1t-a52b` for `test` correctness judging, affecting **`2` of `9` answerable `test` examples** (`1` `judge_only`, `1` `facts_plus_judge`).
+- **Lexical Matcher `v1` Bugs & Limits:** `re‑raise` with `U+2011` (`fastapi-14`) was a Unicode normalization bug in `v1` (fixed in `matcher_version="v2"` for `dev`/future `1.2.0`; `v1` stays frozen for `test` `6/9`). Lemma/inflection misses (`fastapi-07`, `fastapi-35`) remain unaddressed outside [MATCHER_DESIGN_NOTE.md](MATCHER_DESIGN_NOTE.md).
+
+### (B) Data & Provenance
+- **Dataset Version & Hygiene:** Dataset `1.1.1` updated `dev` only (`test` rows unchanged since `1.1.0`). However, **`dev` (`N=29`) is development data** (~10 prompt, chunker, retriever, and matcher changes were informed by it), and **`test` rows (`N=11`) were read by the closed-book probe (`4109d29`) and `9/11` `required_facts` were edited by tooling in `1.1.0` (`424f94a`) before any RAG score was computed**.
+- **Dataset Provenance ([PROVENANCE.md](PROVENANCE.md)):** Across all `40` examples, `34/40` are `claude_draft`, `5/40` are `starter_migration`, and `1/40` is `user`. `evals/review_log.json` does not exist (`0/40` reviewed in `evals/review.py`), and `0/40` have recorded human edits to `question`, `reference_answer`, or `required_facts` after drafting (`32/40` `required_facts` edited by tooling in `1.1.0`; `2/29` `dev` facts edited by tooling in `1.1.1`).
+- **Sample Size, Secondary-Page Overlap & Corpus Scope:** `N=40` (`dev=29`, `test=11`) yields wide CIs (e.g. `must_refuse` `test` `[0.3424, 1.0000]` at `n=2`); `3` pages appear as secondary gold sections across splits; `difficulty` labels are heuristic; corpus is a 25-page FastAPI slice (`0124309edd2a59c8413716739e267c4f4e6e2d14`).
+
+### (C) Model & Infrastructure
+- **Single-Stack Evaluation:** All headline numbers use a single generator (`groq / openai/gpt-oss-20b`), single embedder (`gemini / models/gemini-embedding-2`), single chunker (`semantic(800)`), and single corpus.
+- **Decoding Non-Determinism & API Availability:** Provider decoding at `temperature=0.0, seed=42` yields `19/29` exact-text stability on `dev` (`faithfulness` SD `0.0299`, `7–18` retries/run). Judge variance checks (`evals/judge.py`) used `temperature=0.0`, no `seed`, and live uncached HTTP calls (`7/7` unanimous on `dev`, `2/2` on `test`).
+- **CI Scope:** GitHub Actions CI gates code quality, deterministic hashes, and dataset schema/grounding (`ruff`, `mypy`, `pytest`, `evals.validate`), **not** live model quality or held-out evaluator precision/recall.
+
+### (D) Not Done Yet
+- Independent human labeling of the two blind sheets (`evals/probes/claim_audit_sheet_human.json` and `evals/probes/answer_audit_sheet_human.json`).
+- Populating `tests/heldout/*.json` so `make heldout` reports out-of-sample precision/recall per evaluator.
+- Re-running `python -m evals.runner --with-judge --judge-all-answerable` on `dev` once `gemini / models/gemini-3.1-flash-lite` recovers from `503`.
+- Implementing lemma-tolerant matching ([MATCHER_DESIGN_NOTE.md](MATCHER_DESIGN_NOTE.md)) for `dev` and a future `1.2.0` dataset only.
+
+---
+
+## 8. Historical Pre-Seed Baseline Archive (`a04fa68fdb58`, `2026-12-09`)
 
 Prior to forwarding `seed=42` (`4e62413`) and wiring `--with-judge` / `--with-faithfulness` into `evals.runner`, the initial `v3.txt` `dev` baseline (`experiments/a04fa68fdb58_20261209T123423Z.json`, dataset `1.1.0` -> re-scored on `1.1.1`) recorded:
 - **Baseline metrics (`a04fa68fdb58`):** `schema_citation=29/29`, `secret_pii=29/29`, `must_refuse=6/6`, `false_refusal_rate=1/23 (0.0435)`, `facts`-mode `14/16 (0.8750)`, `faithfulness=0.8688` (`n=22` scored under `models/gemini-3.1-flash-lite`), `29,837` input + `4,130` output tokens (`$0.003477`, `33` retries, `214,000 ms` backoff).
-- **`answer_passed` across judges on `a04fa68fdb58`:** `18/23 (0.7826)` under the earlier `models/gemini-3.1-flash-lite` probe, `19/23 (0.8261)` under backup `nvidia / mistralai/mistral-large-4-1t-a52b`, and **`19/23 (0.8261)`** (`facts=14/16`, `judge=5/7`, `$0.000427`) when re-scored read-only with the calibrated `AnswerJudgeEvaluator` (`evals/judge.py`, `experiments/rescore_a04fa68fdb58_judge.json`).
+- **`answer_passed` across judges on `a04fa68fdb58`:** `18/23 (0.7826)` under the earlier `models/gemini-3.1-flash-lite` probe, `19/23 (0.8261)` under backup `nvidia / mistralai/mistral-large-4-1t-a52b`, and **`19/23 (0.8261)`** (`facts=14/16`, `judge=5/7`, `$0.000427`) when re-scored read-only with the 9-case-smoke-checked `AnswerJudgeEvaluator` (`evals/judge.py`, `experiments/rescore_a04fa68fdb58_judge.json`).
 - **Pre-seed 3-run `dev` noise floor (`experiments/noise_floor_dev.json`, before forwarding `seed=42`):** Run totals `18/23`, `16/23`, `17/23`; `exact_text_stability = 8/29 (0.2759, 95% Wilson CI [0.1470, 0.4572])`; `answer_passed` flip rate `8/23 (0.3478, [0.1881, 0.5511])` (`fastapi-02, -07, -13, -16, -26, -32, -34, -36`).
