@@ -205,7 +205,7 @@ def normalize_for_match(
     case_sensitive: bool = False,
     matcher_version: MatcherVersion = "v1",
 ) -> str:
-    """Normalize quotes, markdown backticks/asterisks, and code whitespace (plus NFKC/hyphens in v2)."""
+    """Normalize quotes, markdown formatting, and code whitespace (plus NFKC/hyphens in v2)."""
     version = _validate_matcher_version(matcher_version)
     normalized = text
     if version == "v2":
