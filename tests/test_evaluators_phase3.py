@@ -823,3 +823,79 @@ def test_negative_controls_route_to_facts_plus_judge() -> None:
         assert score.metadata["report_as"] == "coverage"
         if "expected_fact_passed" in item:
             assert score.passed is item["expected_fact_passed"]
+
+
+def test_matcher_version_v1_vs_v2_unicode_hyphens_and_nfkc() -> None:
+    from evals.evaluators import normalize_for_match
+
+    ex = _make_example(required_facts=[FactSpec(canonical="re-raise")])
+    res_nb_hyphen = _make_result("FastAPI will re\u2011raise the exception.")
+
+    fr_default = FactRecallEvaluator()
+    assert fr_default.matcher_version == "v1"
+    s_v1 = fr_default.evaluate(ex, res_nb_hyphen)
+    assert s_v1.passed is False
+    assert s_v1.metadata["matcher_version"] == "v1"
+
+    fr_v2 = FactRecallEvaluator(matcher_version="v2")
+    assert fr_v2.matcher_version == "v2"
+    s_v2 = fr_v2.evaluate(ex, res_nb_hyphen)
+    assert s_v2.passed is True
+    assert s_v2.metadata["matcher_version"] == "v2"
+
+    # All U+2010..U+2015 and U+2212 hyphens/minus normalize to '-' under v2, plus NFKC
+    for ch in ("\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"):
+        assert normalize_for_match(f"re{ch}raise", matcher_version="v2") == "re-raise"
+        assert normalize_for_match(f"re{ch}raise", matcher_version="v1") == f"re{ch}raise"
+
+    # NFKC: fullwidth/ligature characters normalize under v2
+    assert normalize_for_match("\uff26\uff41\uff53\uff54API", matcher_version="v2") == "fastapi"
+
+
+def test_frozen_test_artifact_unchanged_under_v1() -> None:
+    import json
+    from pathlib import Path
+
+    from evals.datasets import load_dataset
+    from evals.evaluators import resolve_answer_passed
+
+    artifact = json.loads(
+        Path("experiments/8a583dad5615_20261210T142321Z.json").read_text(encoding="utf-8")
+    )
+    by_id = {ex.id: ex for ex in load_dataset(Path("evals/datasets/fastapi_qa_test.jsonl"))}
+    fr_v1 = FactRecallEvaluator()
+
+    facts_passed = 0
+    facts_total = 0
+    judge_routed_total = 0
+    answerable_count = 0
+    for row in artifact["results"]:
+        ex = by_id[row["example_id"]]
+        if ex.must_refuse:
+            continue
+        answerable_count += 1
+        score = fr_v1.evaluate(ex, _make_result(row["answer"]))
+        scores_by_metric = {s["metric"]: s for s in row["scores"]}
+        if "fact_recall" in scores_by_metric:
+            assert score.passed == scores_by_metric["fact_recall"]["passed"]
+            assert score.score == scores_by_metric["fact_recall"]["score"]
+        if ex.score_mode == ScoreMode.FACTS:
+            facts_total += 1
+            ap = resolve_answer_passed(
+                ex.score_mode,
+                fact_passed=score.passed,
+                judge_passed=None,
+            )
+            assert ap == row["answer_passed"]
+            if ap:
+                facts_passed += 1
+        else:
+            judge_routed_total += 1
+
+    assert answerable_count == 9
+    assert facts_total == 7
+    assert facts_passed == 4
+    assert judge_routed_total == 2
+    # Frozen test total = 4/7 facts-mode + 2/2 judge-routed = 6/9
+    assert facts_passed + judge_routed_total == 6
+

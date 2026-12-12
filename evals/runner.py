@@ -87,6 +87,7 @@ class ExperimentReport(BaseModel):
     timestamp_utc: str
     judge_provider: str | None = None
     judge_model: str | None = None
+    matcher_version: str = "v1"
     summary: dict[str, float]
     results: list[ExampleRunResult]
 
@@ -129,6 +130,7 @@ def run_evaluation(
     faithfulness_client: LLMClient | None = None,
     judge_provider: str | None = None,
     judge_model: str | None = None,
+    matcher_version: str | None = None,
 ) -> tuple[ExperimentReport, Path]:
     """Run the RAG pipeline on all examples, score outputs, and save JSON artifact."""
     test_warning = enforce_split_guard(examples, requested_split)
@@ -425,6 +427,16 @@ def run_evaluation(
     run_hash = config.run_hash(norm_prompt_bytes, norm_dataset_bytes, corpus_sha256=corpus_sha)
     ds_ver = examples[0].dataset_version if examples else "1.1.0"
     prompt_hash = hashlib.sha256(norm_prompt_bytes).hexdigest()[:12] if norm_prompt_bytes else ""
+    eff_matcher_version = matcher_version
+    if eff_matcher_version is None:
+        for ev in evaluators:
+            mv = getattr(ev, "matcher_version", None)
+            if isinstance(mv, str):
+                eff_matcher_version = mv
+                break
+    if eff_matcher_version is None:
+        eff_matcher_version = "v1"
+
     report = ExperimentReport(
         dataset_version=ds_ver,
         prompt_hash=prompt_hash,
@@ -446,6 +458,7 @@ def run_evaluation(
         timestamp_utc=now.isoformat(),
         judge_provider=eff_judge_provider or None,
         judge_model=eff_judge_model or None,
+        matcher_version=eff_matcher_version,
         summary=summary,
         results=results,
     )
@@ -575,6 +588,12 @@ def main() -> None:
     )
     parser.add_argument("--judge-provider", default=PINNED_JUDGE_PROVIDER)
     parser.add_argument("--judge-model", default=PINNED_JUDGE_MODEL)
+    parser.add_argument(
+        "--matcher-version",
+        choices=["v1", "v2"],
+        default="v1",
+        help="Fact matcher normalization version (default: v1 frozen).",
+    )
     args = parser.parse_args()
 
     dataset_path = args.dataset or (
@@ -609,7 +628,7 @@ def main() -> None:
         SchemaCitationEvaluator(),
         SecretPIIEvaluator(),
         BidirectionalRefusalEvaluator(),
-        FactRecallEvaluator(),
+        FactRecallEvaluator(matcher_version=args.matcher_version),
         LatencyCostEvaluator(config=config),
     ]
     faithfulness_client: LLMClient | None = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -178,9 +179,41 @@ def quote_in_contexts(
     return False
 
 
-def normalize_for_match(text: str, *, case_sensitive: bool = False) -> str:
-    """Normalize quotes, markdown backticks/asterisks, and code whitespace."""
-    normalized = text if case_sensitive else text.lower()
+_UNICODE_HYPHEN_TRANSLATION = str.maketrans(
+    {
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2015": "-",
+        "\u2212": "-",
+    }
+)
+MatcherVersion = Literal["v1", "v2"]
+
+
+def _validate_matcher_version(matcher_version: str) -> MatcherVersion:
+    if matcher_version not in ("v1", "v2"):
+        raise ValueError(f"Unsupported matcher_version: {matcher_version!r}")
+    return matcher_version  # type: ignore[return-value]
+
+
+def normalize_for_match(
+    text: str,
+    *,
+    case_sensitive: bool = False,
+    matcher_version: MatcherVersion = "v1",
+) -> str:
+    """Normalize quotes, markdown backticks/asterisks, and code whitespace (plus NFKC/hyphens in v2)."""
+    version = _validate_matcher_version(matcher_version)
+    normalized = text
+    if version == "v2":
+        normalized = unicodedata.normalize("NFKC", normalized).translate(
+            _UNICODE_HYPHEN_TRANSLATION
+        )
+    if not case_sensitive:
+        normalized = normalized.lower()
     normalized = (
         normalized.replace("\u2018", "'")
         .replace("\u2019", "'")
@@ -201,10 +234,15 @@ def match_term_with_position(
     *,
     case_sensitive: bool = False,
     word_boundary: bool = False,
+    matcher_version: MatcherVersion = "v1",
 ) -> tuple[bool, int]:
     """Check whether term appears in normalized text, optionally respecting word boundaries."""
-    norm_text = normalize_for_match(text, case_sensitive=case_sensitive)
-    norm_term = normalize_for_match(term, case_sensitive=case_sensitive)
+    norm_text = normalize_for_match(
+        text, case_sensitive=case_sensitive, matcher_version=matcher_version
+    )
+    norm_term = normalize_for_match(
+        term, case_sensitive=case_sensitive, matcher_version=matcher_version
+    )
     if not norm_term:
         return False, -1
     if word_boundary:
@@ -217,7 +255,12 @@ def match_term_with_position(
     return (True, idx) if idx != -1 else (False, -1)
 
 
-def match_fact_spec(text: str, spec: str | FactSpec) -> tuple[bool, str | None, int]:
+def match_fact_spec(
+    text: str,
+    spec: str | FactSpec,
+    *,
+    matcher_version: MatcherVersion = "v1",
+) -> tuple[bool, str | None, int]:
     """Match a FactSpec (canonical or any variant) against text."""
     fs = coerce_fact_spec(spec)
     for term in [fs.canonical, *fs.variants]:
@@ -226,6 +269,7 @@ def match_fact_spec(text: str, spec: str | FactSpec) -> tuple[bool, str | None, 
             term,
             case_sensitive=fs.case_sensitive,
             word_boundary=fs.word_boundary,
+            matcher_version=matcher_version,
         )
         if matched:
             return True, term, idx
@@ -387,6 +431,9 @@ class FactRecallEvaluator:
 
     name: str = "fact_recall"
 
+    def __init__(self, *, matcher_version: MatcherVersion = "v1") -> None:
+        self.matcher_version: MatcherVersion = _validate_matcher_version(matcher_version)
+
     def evaluate(self, example: EvalExample, result: RAGResult) -> EvalScore:
         specs = example.fact_specs()
         report_as = (
@@ -405,6 +452,7 @@ class FactRecallEvaluator:
                     "per_fact_results": [],
                     "score_mode": example.score_mode.value,
                     "report_as": "na",
+                    "matcher_version": self.matcher_version,
                 },
             )
 
@@ -420,6 +468,7 @@ class FactRecallEvaluator:
                     "per_fact_results": [],
                     "score_mode": example.score_mode.value,
                     "report_as": report_as,
+                    "matcher_version": self.matcher_version,
                 },
             )
 
@@ -438,13 +487,16 @@ class FactRecallEvaluator:
                     "per_fact_results": per_fact,
                     "score_mode": example.score_mode.value,
                     "report_as": report_as,
+                    "matcher_version": self.matcher_version,
                 },
             )
 
         per_fact = []
         matched_count = 0
         for fs in specs:
-            found, matched_term, idx = match_fact_spec(result.answer, fs)
+            found, matched_term, idx = match_fact_spec(
+                result.answer, fs, matcher_version=self.matcher_version
+            )
             if not found:
                 per_fact.append(
                     {
@@ -455,7 +507,11 @@ class FactRecallEvaluator:
                     }
                 )
                 continue
-            norm_answer = normalize_for_match(result.answer, case_sensitive=fs.case_sensitive)
+            norm_answer = normalize_for_match(
+                result.answer,
+                case_sensitive=fs.case_sensitive,
+                matcher_version=self.matcher_version,
+            )
             same_sentence = re.split(r"(?:[.!?](?:\s|$)|\n)", norm_answer[:idx])[-1]
             window_tokens = [
                 tok.strip(",:;()[]{}\"'") for tok in same_sentence.split()[-6:]
@@ -489,6 +545,7 @@ class FactRecallEvaluator:
                     "score_mode": example.score_mode.value,
                     "report_as": "judge_only",
                     "interpretation_coverage": round(score, 4),
+                    "matcher_version": self.matcher_version,
                 },
             )
         passed = score == 1.0
@@ -508,6 +565,7 @@ class FactRecallEvaluator:
                 "per_fact_results": per_fact,
                 "score_mode": example.score_mode.value,
                 "report_as": report_as,
+                "matcher_version": self.matcher_version,
             },
         )
 
