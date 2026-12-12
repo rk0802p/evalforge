@@ -12,6 +12,7 @@ from app.rag import RAGResult
 from app.vector_store import DocumentChunk, RetrievedChunk
 from evals.evaluators import (
     BidirectionalRefusalEvaluator,
+    Evaluator,
     FactRecallEvaluator,
     SchemaCitationEvaluator,
     SecretPIIEvaluator,
@@ -34,7 +35,7 @@ def _build_case_example_and_result(
     output = str(case["output"])
     must_refuse = bool(case.get("must_refuse", False))
     facts_raw = case.get("required_facts") or []
-    facts = [
+    facts: list[str | FactSpec] = [
         FactSpec(canonical=f) if isinstance(f, str) else FactSpec(**f)
         for f in facts_raw
     ]
@@ -66,8 +67,7 @@ def _build_case_example_and_result(
                 chunk_id=f"c{i}",
                 text=f"Context for {sid}",
                 source=sid.split("#")[0],
-                section_id=sid,
-                chunk_index=i,
+                section_ids=[sid],
             ),
             score=0.9,
         )
@@ -76,7 +76,7 @@ def _build_case_example_and_result(
     res = RAGResult(
         query=ex.question,
         answer=output,
-        citations=citations,
+        cited_section_ids=citations,
         retrieved_chunks=chunks,
         config_hash="heldout",
         latency_ms=1.0,
@@ -107,7 +107,7 @@ def evaluate_heldout_directory(heldout_dir: Path = HELDOUT_DIR) -> dict[str, dic
             )
         loaded.append((path, ev_name, cases))
 
-    evaluator_map = {
+    evaluator_map: dict[str, Evaluator] = {
         "abstention_accuracy": BidirectionalRefusalEvaluator(),
         "fact_recall": FactRecallEvaluator(),
         "schema_citation": SchemaCitationEvaluator(),
