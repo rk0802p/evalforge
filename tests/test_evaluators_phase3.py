@@ -859,9 +859,11 @@ def test_frozen_test_artifact_unchanged_under_v1() -> None:
     from evals.datasets import load_dataset
     from evals.evaluators import resolve_answer_passed
 
-    artifact = json.loads(
-        Path("experiments/8a583dad5615_20261210T142321Z.json").read_text(encoding="utf-8")
-    )
+    artifact_path = Path("experiments/8a583dad5615_20261210T142321Z.json")
+    if not artifact_path.exists():
+        pytest.skip("Gitignored frozen test artifact not present in CI")
+
+    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
     by_id = {ex.id: ex for ex in load_dataset(Path("evals/datasets/fastapi_qa_test.jsonl"))}
     fr_v1 = FactRecallEvaluator()
 

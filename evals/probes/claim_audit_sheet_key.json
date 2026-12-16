@@ -2,151 +2,181 @@
   {
     "audit_id": "fastapi-34#c9",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-09#c0",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-01#c3",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-37#c3",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-17#c0",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-16#c3",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-16#c0",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-09#c3",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-40#c0",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-07#c4",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-36#c4",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-39#c3",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-33#c6",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-07#c2",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-34#c3",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-30#c0",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-02#c0",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-40#c1",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-37#c5",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-15#c3",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "unsupported"
   },
   {
     "audit_id": "fastapi-16#c1",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-33#c1",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-34#c5",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-37#c1",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-33#c8",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "unsupported"
   },
   {
     "audit_id": "fastapi-15#c1",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-36#c1",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-37#c6",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-29#c0",
     "judge_verdict": false,
-    "raw_verdict": "unsupported"
+    "raw_verdict": "unsupported",
+    "claimed_verdict": "supported"
   },
   {
     "audit_id": "fastapi-39#c5",
     "judge_verdict": true,
-    "raw_verdict": "supported"
+    "raw_verdict": "supported",
+    "claimed_verdict": "supported"
   }
 ]
