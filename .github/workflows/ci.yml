@@ -52,7 +52,7 @@ jobs:
       - name: History-wide secret scan
         if: always()
         run: |
-          if git log --all -p | grep -E "gsk_[A-Za-z0-9]{16,}|nvapi-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}" | grep -vF -e "gsk_1234567890abcdefghijklmnop" -e "AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3nam" -e "nvapi-1234567890abcdefghijklmnopqr"; then
+          if git log --all -p | grep -E "gsk_[A-Za-z0-9]{16,}|nvapi-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}" | grep -vF -e "gsk_1234567890abcdefghijklmnop" -e "gsk_abcdefghijklmnop" -e "AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3nam" -e "nvapi-1234567890abcdefghijklmnopqr"; then
             echo "Potential secret found in git history"
             exit 1
           fi
